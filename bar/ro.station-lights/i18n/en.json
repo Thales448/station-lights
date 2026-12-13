@@ -1,0 +1,19 @@
+{
+  "title": "Station lights",
+  "notRunning": "The lights engine is not running",
+  "start": "Start engine",
+  "disconnected": "OpenRGB is not reachable",
+  "themes": "Themes",
+  "animations": "Test an animation",
+  "brightness": "Brightness",
+  "turnOff": "Turn lights off",
+  "turnOn": "Turn lights on",
+  "newTheme": "Open themes in a terminal",
+  "legend.top": "Top fan",
+  "legend.middle": "Middle fan",
+  "legend.bottom": "Bottom fan",
+  "legend.cpu": "CPU cooler",
+  "legend.keyboard": "Keyboard",
+  "tooltip.off": "Station lights are off. Right click to turn on.",
+  "tooltip.down": "Station lights engine is not running"
+}

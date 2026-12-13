@@ -1,0 +1,13 @@
+{
+  "name": "station-lights",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "daemon": "bun src/daemon.ts",
+    "probe": "bun src/probe.ts",
+    "check": "bunx tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
