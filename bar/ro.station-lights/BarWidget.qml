@@ -21,7 +21,7 @@ BarWidget {
 
   readonly property bool running: info && info.running === true
   readonly property bool lightsOn: running && info.on !== false
-  readonly property var legendKeys: ["top", "middle", "bottom", "cpu", "keyboard"]
+  readonly property var legendKeys: ["top", "middle", "bottom", "cpu", "ram", "keyboard"]
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -46,7 +46,8 @@ BarWidget {
     if (!lightsOn) return strings.t("tooltip.off")
     const lg = info.legend || {}
     const lines = [clip(info.theme, 40)]
-    for (const k of legendKeys) if (lg[k]) lines.push(strings.t("legend." + k) + ": " + clip(lg[k], 90))
+    const ro = info.readout || {}
+    for (const k of legendKeys) if (lg[k]) lines.push(strings.t("legend." + k) + ": " + clip(lg[k], 90) + (ro[k] ? "  ·  " + clip(ro[k], 30) : ""))
     return lines.join("\n")
   }
 
@@ -154,6 +155,14 @@ BarWidget {
         visible: root.running
         text: root.lightsOn ? strings.t("turnOff") : strings.t("turnOn")
         onTriggered: root.run(root.lightsOn ? "off" : "on")
+      }
+      PopupMenuRow {
+        visible: root.running
+        text: strings.t("guide")
+        onTriggered: {
+          root.close()
+          if (root.bar) root.bar.run("xdg-open http://127.0.0.1:6743/#" + root.safe(root.info.theme))
+        }
       }
       PopupMenuRow {
         text: strings.t("newTheme")

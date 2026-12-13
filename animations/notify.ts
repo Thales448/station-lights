@@ -6,6 +6,7 @@ const C = hex("#ffb000");
 export default defineAnimation({
   name: "notify",
   description: "Amber ripple out of Escape",
+  when: "Anything that wants a look: station fire notify",
   duration: 1.2,
   render(f, { p }) {
     const o = f.getKey("Escape")!;

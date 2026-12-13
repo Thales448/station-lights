@@ -6,6 +6,7 @@ const C = hex("#00ff9c");
 export default defineAnimation({
   name: "commit",
   description: "Green scan line sweeps across the keyboard",
+  when: "Every git commit in ~/Projects",
   duration: 1.0,
   render(f, { p }) {
     const x = -2 + p * (KB_WIDTH + 4);

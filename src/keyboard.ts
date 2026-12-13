@@ -50,3 +50,6 @@ export const GROUPS = {
   nav: ["Insert", "Home", "Page Up", "Delete", "End", "Page Down"],
   homeRow: ["A", "S", "D", "F", "G", "H", "J", "K", "L", ";"],
 };
+
+/** LED names in this keyboard's OpenRGB order (it matches the row order above), for use without a device. */
+export const DEFAULT_LED_NAMES: string[] = ROWS.flat().map(([name]) => name);

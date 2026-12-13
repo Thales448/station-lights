@@ -9,6 +9,8 @@
   "turnOff": "Turn lights off",
   "turnOn": "Turn lights on",
   "newTheme": "Open themes in a terminal",
+  "guide": "Open the visual guide",
+  "legend.ram": "RAM",
   "legend.top": "Top fan",
   "legend.middle": "Middle fan",
   "legend.bottom": "Bottom fan",

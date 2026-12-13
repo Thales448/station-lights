@@ -4,6 +4,7 @@ import { defineAnimation, hsv, mix, KB_WIDTH } from "../src/api";
 export default defineAnimation({
   name: "celebrate",
   description: "Rainbow vortex over everything",
+  when: "Merged PR, release, winning backtest",
   duration: 3.5,
   render(f, { t, p }) {
     const a = Math.min(1, p * 6, (1 - p) * 4);
@@ -17,5 +18,6 @@ export default defineAnimation({
     f.fans.middle = mix(f.fans.middle, hsv(t * 360 + 120), a);
     f.fans.top = mix(f.fans.top, hsv(t * 360 + 240), a);
     f.cpu = mix(f.cpu, hsv(t * 720), a);
+    f.eachRam((s, h, cur) => mix(cur, hsv(h * 300 - t * 540 + s * 60), a));
   },
 });

@@ -9,6 +9,9 @@ import { MetricSampler } from "./metrics";
 import { Frame, type Theme, type Animation } from "./api";
 import { scale } from "./color";
 import { watchGit } from "./gitwatch";
+import { buildGuide } from "./guide-build";
+
+let guideHtml: Promise<string> | null = null; // rebuilt after any theme or animation change
 
 const ROOT = join(import.meta.dir, "..");
 const THEMES = join(ROOT, "themes");
@@ -50,15 +53,21 @@ for (const [dir, reload] of [[THEMES, () => (themes = loadDir<Theme>(THEMES))], 
   let pending: Timer | null = null;
   watch(dir, () => {
     if (pending) clearTimeout(pending);
-    pending = setTimeout(() => { reload(); console.log(`[reload] ${basename(dir)}`); writeState(); }, 150);
+    pending = setTimeout(() => { reload(); guideHtml = null; console.log(`[reload] ${basename(dir)}`); writeState(); }, 150);
   });
 }
 
 // ---------- hardware ----------
-interface Rig { client: OpenRGB; caseDev: Device; kbDev: Device; layout: Key[]; zone: Record<string, number> }
+interface Rig { client: OpenRGB; caseDev: Device; kbDev: Device; ramDevs: Device[]; layout: Key[]; zone: Record<string, number> }
 let rig: Rig | null = null;
 let lastCase = "";
 let lastKb = "";
+let lastRam: string[] = [];
+
+/** Resample a bottom-to-top column of colors onto n LEDs. */
+function resample(col: RGB[], n: number): RGB[] {
+  return Array.from({ length: n }, (_, i) => col[Math.round((i / Math.max(1, n - 1)) * (col.length - 1))]);
+}
 
 async function connect(): Promise<Rig> {
   const client = await new OpenRGB().connect();
@@ -66,12 +75,15 @@ async function connect(): Promise<Rig> {
   const caseDev = devs.find((d) => d.zones.some((z) => /Front Top Fan/i.test(z.name)));
   const kbDev = devs.find((d) => d.zones.some((z) => /keyboard/i.test(z.name)));
   if (!caseDev || !kbDev) throw new Error(`expected an Omen case and a keyboard, found: ${devs.map((d) => d.name).join(", ")}`);
-  for (const d of [caseDev, kbDev]) client.setCustomMode(d.index);
+  // OpenRGB device type 1 is DRAM. Sticks appear here once OpenRGB can detect them.
+  const ramDevs = devs.filter((d) => d.type === 1 || /dram|fury.*ddr/i.test(d.name)).slice(0, 2);
+  for (const d of [caseDev, kbDev, ...ramDevs]) client.setCustomMode(d.index);
   const zone: Record<string, number> = {};
   caseDev.zones.forEach((z, i) => (zone[z.name] = i));
   lastCase = lastKb = "";
-  console.log(`[rig] ${caseDev.name} + ${kbDev.name} (${kbDev.leds.length} keys)`);
-  return { client, caseDev, kbDev, layout: buildLayout(kbDev.leds), zone };
+  lastRam = [];
+  console.log(`[rig] ${caseDev.name} + ${kbDev.name} (${kbDev.leds.length} keys) + ${ramDevs.length} RAM sticks`);
+  return { client, caseDev, kbDev, ramDevs, layout: buildLayout(kbDev.leds), zone };
 }
 
 function push(f: Frame) {
@@ -98,6 +110,13 @@ function push(f: Frame) {
   }
   const kbKey = kb.join();
   if (kbKey !== lastKb) { rig.client.updateLeds(rig.kbDev.index, kb); lastKb = kbKey; }
+  // OpenRGB lists DRAM LEDs top to bottom on most sticks; frames are bottom to top. Flip with STATION_RAM_FLIP=0.
+  rig.ramDevs.forEach((d, i) => {
+    let col = resample(f.ram[i] ?? f.ram[0], d.leds.length).map(c);
+    if (process.env.STATION_RAM_FLIP !== "0") col = col.reverse();
+    const key = col.join();
+    if (key !== lastRam[i]) { rig!.client.updateLeds(d.index, col); lastRam[i] = key; }
+  });
 }
 let lastCaseAt = 0;
 
@@ -162,6 +181,8 @@ function writeState() {
     theme: theme?.name ?? null,
     previewing: preview?.name ?? null,
     legend: theme?.legend ?? {},
+    readout: (() => { try { return theme?.readout?.(m) ?? {}; } catch { return {}; } })(),
+    ramSticks: rig?.ramDevs.length ?? 0,
     themes: [...themes.values()].map((t) => ({ name: t.name, description: t.description })),
     animations: [...anims.values()].map((a) => ({ name: a.name, description: a.description })),
     lastEvent: metrics.eventLog.at(-1) ?? null,
@@ -201,6 +222,12 @@ Bun.serve({
     const q = (k: string) => u.searchParams.get(k) ?? "";
     const ok = (body: unknown = { ok: true }) => { writeState(); return Response.json(body); };
     if (u.pathname === "/state") return new Response(lastState, { headers: { "content-type": "application/json" } });
+    if (u.pathname === "/metrics")
+      return Response.json({ theme: activeTheme()?.name, on: config.on, connected: !!rig, ramSticks: rig?.ramDevs.length ?? 0, m: metrics.m });
+    if (u.pathname === "/" || u.pathname === "/guide") {
+      guideHtml ??= buildGuide().catch((e) => `<!DOCTYPE html><pre>guide build failed: ${String(e).replace(/</g, "&lt;")}</pre>`);
+      return guideHtml.then((h) => new Response(h, { headers: { "content-type": "text/html; charset=utf-8" } }));
+    }
     if (req.method !== "POST") return new Response("POST only", { status: 405 });
     switch (u.pathname) {
       case "/theme": {
@@ -216,7 +243,7 @@ Bun.serve({
       case "/fire": return ok({ ok: true, animated: fire(q("name")) });
       case "/brightness": config.brightness = Math.max(0, Math.min(1, Number(q("value")))); saveConfig(); return ok();
       case "/power": config.on = q("on") === "toggle" ? !config.on : q("on") !== "false"; saveConfig(); return ok();
-      case "/reload": themes = loadDir(THEMES); anims = loadDir(ANIMS); return ok();
+      case "/reload": themes = loadDir(THEMES); anims = loadDir(ANIMS); guideHtml = null; return ok();
     }
     return new Response("not found", { status: 404 });
   },

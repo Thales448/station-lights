@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station lights guide</title>
+<meta name="claude:search" content="An interactive guide to a gaming PC's data-driven RGB lighting. It draws the case front with three stacked fans, the side window with the CPU cooler and RAM sticks, and the full keyboard, and lights them with the same theme code the PC runs. Pick a theme to see what each light means and its current value, drag the simulator sliders or presets to watch the lights react, and play the event animations. Dark, hardware-diagram style, like a control panel for case lighting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--panel:#15161b;--line:#262830;--ink:#eceef2;--mute:#a0a6b3;--acc:#3b82f6;--case:#18191e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Chakra Petch",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,3.4vw,34px)}
+h2{font-size:clamp(32px,4.6vw,48px)}
+h3{font-size:22px;margin-bottom:16px}
+p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{border-color:#3a3d48}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+.scroll{overflow-x:auto}
+header{border-bottom:1px solid var(--line);padding-block:18px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+#mode{color:var(--mute);font-size:14px}
+#mode b{color:var(--ink);font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8b90a0;margin-right:6px;vertical-align:1px}
+.live .dot{background:#2bff88}
+.tabs{display:flex;gap:8px}
+.tabs button{flex:none;text-transform:none}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:end}
+#t-explain{font-size:17px;max-width:68ch;margin-top:14px;color:#d6d9e0}
+#t-actions{display:flex;gap:8px;flex-wrap:wrap}
+#t-actions .on{color:#2bff88;font-size:14px;align-self:center}
+.stage .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+figcaption{color:var(--mute);font-size:14px;margin-bottom:14px}
+.rig{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:22px;row-gap:14px;align-items:center}
+.case{grid-column:1;grid-row:1/5;align-self:stretch;background:linear-gradient(160deg,#22242a,#121317);border-radius:16px;border:1px solid #2c2e36;position:relative;width:clamp(140px,17vw,170px)}
+.case::after{content:"";position:absolute;inset:10px;border-radius:10px;border:1px solid #ffffff10}
+.lbar{position:absolute;left:9px;top:18%;bottom:18%;width:4px;border-radius:4px;background:var(--c,#222);box-shadow:0 0 14px var(--c,#000)}
+.fan{grid-column:1;justify-self:center;width:clamp(96px,13vw,128px);aspect-ratio:1;border-radius:50%;position:relative;margin:10px 0 0 6px;
+  background:radial-gradient(circle,#0d0e11 0 56%,var(--c,#222) 60% 67%,#0d0e11 71%);box-shadow:0 0 34px -4px var(--c,#000),inset 0 0 0 5px #1d1f25}
+.fan svg{position:absolute;inset:16%;width:68%;height:68%;animation:spin 1.6s linear infinite}
+.fan svg path{fill:color-mix(in srgb,var(--c,#333) 32%,#26282e)}
+.fan svg circle{fill:#0d0e11;stroke:color-mix(in srgb,var(--c,#333) 50%,#333);stroke-width:2}
+@keyframes spin{to{transform:rotate(360deg)}}
+.logo{grid-column:1;justify-self:center;width:30px;height:30px;transform:rotate(45deg);border:3px solid var(--c,#333);box-shadow:0 0 18px var(--c,#000);margin:4px 0 14px 6px}
+.rig>[data-part=top],.rig>[data-tag=top],.rig>[data-tag=cpu]{grid-row:1}
+.rig>[data-part=middle],.rig>[data-tag=middle],.rig>[data-tag=ram]{grid-row:2}
+.rig>[data-part=bottom],.rig>[data-tag=bottom]{grid-row:3}
+.rig>[data-part=logo],.rig>[data-tag=logo]{grid-row:4}
+.tag{grid-column:2;border-left:2px solid var(--line);padding:4px 0 4px 14px;transition:border-color .2s}
+.tag .k{display:block;color:var(--mute);font-size:13px}
+.tag .v{display:block;font-family:"Chakra Petch",Inter,sans-serif;font-size:clamp(22px,2.6vw,28px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+.tag .m{display:block;font-size:15px;color:#d6d9e0}
+.tag.dim .m{color:var(--mute)}
+.focus.tag{border-left-color:var(--c,var(--acc))}
+.focus.fan,.focus.cooler,.focus.logo,.focus .stick{outline:2px dashed #ffffff90;outline-offset:6px}
+.board{grid-column:1;grid-row:1/3;align-self:stretch;width:clamp(190px,24vw,240px);background:linear-gradient(160deg,#1b1d22,#101114);border:1px solid #2c2e36;border-radius:16px;padding:18px;display:grid;grid-template-columns:auto auto;gap:14px 18px;align-content:start;justify-content:center}
+.cooler{width:clamp(92px,11vw,112px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#202228 0 40%,#0d0e11 42% 58%,var(--c,#222) 62% 70%,#0d0e11 74%);box-shadow:0 0 30px -4px var(--c,#000);align-self:center}
+.sticks{display:flex;gap:9px;height:clamp(140px,16vw,170px)}
+.stick{width:22px;border-radius:5px 5px 2px 2px;background:#202228;border:1px solid #33353d;padding:4px 3px;display:flex;flex-direction:column-reverse;gap:2px}
+.stick i{flex:1;border-radius:2px;background:var(--c,#222)}
+.gpu{grid-column:1/3;height:44px;border-radius:8px;background:linear-gradient(#24262c,#16171b);border:1px solid #2c2e36;color:var(--mute);font-size:13px;display:grid;place-items:center}
+.kbx .wrap>p{color:var(--mute);margin-top:14px}
+.deck{background:#0f1013;border:1px solid var(--line);border-radius:18px;padding:clamp(10px,1.6vw,18px);overflow-x:auto}
+#kb{position:relative;aspect-ratio:18.25/6.25;min-width:620px}
+.key{position:absolute;border-radius:5px;display:grid;place-items:center;font-size:clamp(9px,.85vw,12px);font-weight:600;
+  background-image:linear-gradient(#ffffff2a,#0000004d);box-shadow:inset 0 -3px 0 #0006;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .5s;transition-delay:calc(var(--i)*7ms)}
+.boot .key{transform:translateY(-22px) scale(.96);opacity:0}
+.boot .fan,.boot .cooler,.boot .logo,.boot .stick i{opacity:0}
+.fan,.cooler,.logo,.stick i{transition:opacity .6s ease-out}
+.stick i{transition-delay:calc(var(--i)*45ms)}
+#kb-tag{margin-top:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.card b{font-family:"Chakra Petch",Inter,sans-serif;font-size:20px}
+.card span{color:var(--mute);font-size:14px}
+.card button{margin-top:auto;align-self:flex-start;position:relative;overflow:hidden}
+.card button i{position:absolute;left:0;bottom:0;height:3px;background:var(--acc);width:0}
+.simhead{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:16px}
+.simhead h3{margin:0}
+#presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+#sliders{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:4px 28px}
+.sl label{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.sl label b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.sl input,.sl select{width:100%;height:44px;accent-color:var(--acc)}
+.sl select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px}
+.notes .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px}
+.notes h3{font-size:20px;margin-bottom:10px}
+.notes p{color:#d6d9e0;max-width:62ch}
+.notes p+p{margin-top:10px}
+pre{background:#08090b;border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto;font-size:14px;margin:12px 0 0}
+.copy{min-height:36px;font-size:14px;margin-top:8px}
+code{font-family:ui-monospace,"JetBrains Mono",monospace;overflow-wrap:anywhere}
+@media (max-width:640px){.hero .wrap{grid-template-columns:1fr}.rig{column-gap:14px}}
+@media (prefers-reduced-motion:reduce){.fan svg{animation:none}.key,.fan,.cooler,.logo,.stick i{transition:none}}
+</style>
+</head>
+<body class="boot">
+<header class="band"><div class="wrap">
+  <div><h1>Station lights</h1><p id="mode"><span class="dot"></span>Simulated numbers</p></div>
+  <nav class="tabs scroll" id="tabs" role="tablist" aria-label="Themes"></nav>
+</div></header>
+
+<section class="band hero"><div class="wrap">
+  <div><h2 id="t-name">vitals</h2><p id="t-explain"></p></div>
+  <div id="t-actions"></div>
+</div></section>
+
+<section class="band stage" style="padding-top:0"><div class="wrap">
+  <figure>
+    <figcaption>Front of the case</figcaption>
+    <div class="rig">
+      <div class="case"><div class="lbar" data-part="logo"></div></div>
+      <div class="fan" data-part="top"></div>
+      <div class="fan" data-part="middle"></div>
+      <div class="fan" data-part="bottom"></div>
+      <div class="logo" data-part="logo"></div>
+      <div class="tag" data-tag="top"><span class="k">Top fan</span><span class="v"></span><span class="m"></span></div>
+      <div class="tag" data-tag="middle"><span class="k">Middle fan</span><span class="v"></span><span class="m"></span></div>
+      <div class="tag" data-tag="bottom"><span class="k">Bottom fan</span><span class="v"></span><span class="m"></span></div>
+      <div class="tag dim" data-tag="logo"><span class="k">Logo and light bar</span><span class="m">Overall mood of the theme</span></div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>Through the side window</figcaption>
+    <div class="rig">
+      <div class="board">
+        <div class="cooler" data-part="cpu"></div>
+        <div class="sticks" data-part="ram"><div class="stick"></div><div class="stick"></div></div>
+        <div class="gpu">GPU (no lighting)</div>
+      </div>
+      <div class="tag" data-tag="cpu"><span class="k">CPU cooler</span><span class="v"></span><span class="m"></span></div>
+      <div class="tag" data-tag="ram"><span class="k">RAM sticks, 12 LEDs each</span><span class="v"></span><span class="m"></span></div>
+    </div>
+  </figure>
+</div></section>
+
+<section class="band kbx" style="padding-top:0"><div class="wrap">
+  <h3>Keyboard</h3>
+  <div class="deck"><div id="kb" data-part="keyboard"></div></div>
+  <div class="tag" data-tag="keyboard" id="kb-tag"><span class="k">What the keys show</span><span class="v"></span><span class="m"></span></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h3>Event animations</h3>
+  <div class="cards" id="anims"></div>
+</div></section>
+
+<section class="band" style="background:#101115;border-block:1px solid var(--line)"><div class="wrap">
+  <div class="simhead"><h3 id="sim-title">Simulator</h3><button id="mode-btn" hidden>Use live numbers</button></div>
+  <div id="presets"></div>
+  <div id="sliders"></div>
+</div></section>
+
+<section class="band notes"><div class="wrap">
+  <div>
+    <h3>Why each fan is one color</h3>
+    <p>The OMEN case controller takes one color per zone. All the LEDs inside a fan are driven by that single value, so no software can color the inside of a fan LED by LED. Its built-in wave and radial effects do move inside the fans, but they run one palette across the whole case, so they can't show three different numbers.</p>
+    <p>So the fans speak through color, brightness and breathing speed. The RAM sticks are where per-LED patterns live.</p>
+  </div>
+  <div>
+    <h3>RAM sticks</h3>
+    <p>Each stick has its own lighting controller (SMBus 0x60 and 0x61, the addresses Kingston FURY DDR5 uses) with 12 addressable LEDs. Every theme already paints them.</p>
+    <p id="ram-status">They light up once OpenRGB can detect them. Right now the kernel's spd5118 temperature driver holds the memory's ID chip, so OpenRGB skips the sticks.</p>
+  </div>
+  <div>
+    <h3>Make your own</h3>
+    <p>Themes are TypeScript files in <code>themes/</code>. Saving one updates the lights and this page.</p>
+    <pre id="snip"><code>station new theme gpu-heat
+station preview gpu-heat 30
+station use gpu-heat
+station new anim deploy
+station fire deploy</code></pre>
+    <button class="copy" id="copy">Copy commands</button>
+  </div>
+</div></section>
+<!--SCRIPT-->
+</body>
+</html>
