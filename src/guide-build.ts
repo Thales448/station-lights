@@ -6,7 +6,10 @@ import { join, dirname } from "path";
 const ROOT = join(import.meta.dir, "..");
 
 export async function buildGuide(): Promise<string> {
-  const list = (dir: string) => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(".ts")).sort();
+  // Only files that load cleanly: a theme mid-edit with a syntax error must not take the whole guide down.
+  const loads = (p: string) => { try { delete require.cache[require.resolve(p)]; require(p); return true; } catch { return false; } };
+  const list = (dir: string) =>
+    readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(".ts")).sort().filter((f) => loads(join(ROOT, dir, f)));
   const themes = list("themes"), anims = list("animations");
   // Registry of every theme and animation, so a new file shows up in the guide on the next build.
   const reg =

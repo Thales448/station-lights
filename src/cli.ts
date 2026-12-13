@@ -11,7 +11,7 @@ async function post(path: string, params: Record<string, string> = {}) {
   const u = new URL(path, BASE);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   try {
-    const r = await fetch(u, { method: "POST", signal: AbortSignal.timeout(1500) });
+    const r = await fetch(u, { method: "POST", headers: { "x-station": "1" }, signal: AbortSignal.timeout(1500) });
     const body = await r.json();
     if (!body.ok) { console.error(body.error ?? "failed"); process.exit(1); }
     return body;
@@ -73,6 +73,20 @@ export default defineAnimation({
 });
 `;
 
+const BRIEF = (name: string) => `We're designing a new light theme for my PC together in the station-lights repo (this folder). Read README.md and src/api.ts first, then look at themes/vitals.ts as an example.
+
+The theme lives in themes/${name}.ts (a starter is already there). Keep its file name and its name field as "${name}" while we work, because my design canvas is open at ${BASE}/studio/${name} and reloads every time you save that file, running the real theme code on a drawing of my case, RAM and keyboard. If I want a different name at the end, rename the file and the name field together and tell me the new canvas address.
+
+On that canvas I can click any light and leave you a color note. They land in themes/${name}.notes.md: read it whenever I say "check my notes".
+
+How the hardware works: the three front fans, CPU cooler, logo and light bar each take ONE color at a time (the case controller has no per-LED control), so data has to show through color, brightness and breathing speed. The keyboard has 87 individually lit keys with x/y positions. The two RAM sticks have 12 LEDs each (f.eachRam), but they only light up once OpenRGB can detect them.
+
+The point of every theme is that the lights MEAN something: each light shows one piece of data I can read at a glance. Fill in legend, explain and readout so the bar menu and the canvas can tell me what I'm looking at.
+
+To show it on the real lights, run: station preview ${name} 30. When I'm happy, run: station use ${name}. Don't commit unless I ask.
+
+Start by asking me what I want this theme to tell me at a glance, and suggest two or three ideas based on the metrics available in src/metrics.ts.`;
+
 const HELP = `station: utilitarian RGB for this machine
 
   station status                 what's running, what each light means, live numbers
@@ -84,6 +98,7 @@ const HELP = `station: utilitarian RGB for this machine
   station on | off | toggle
   station new theme <name>       scaffold themes/<name>.ts (hot-reloads on save)
   station new anim <name>        scaffold animations/<name>.ts
+  station create [name]          design a theme with Claude: draft file, studio canvas, Claude session
   station run <cmd...>           run a command, fire success or fail on its exit code
 `;
 
@@ -120,6 +135,23 @@ switch (cmd) {
     writeFileSync(file, kind === "theme" ? THEME_TEMPLATE(name) : ANIM_TEMPLATE(name));
     console.log(file);
     console.log(kind === "theme" ? `station preview ${name}` : `station fire ${name}`);
+    break;
+  }
+  case "create": {
+    // Design a theme in conversation: draft file + studio canvas + a Claude Code session with the brief.
+    const stamp = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const name = slug(args[0] ?? `draft-${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}`);
+    const file = join(ROOT, "themes", `${name}.ts`);
+    if (!existsSync(file)) writeFileSync(file, THEME_TEMPLATE(name));
+    const url = `${BASE}/studio/${name}`;
+    const detach = (cmd: string[]) => { try { Bun.spawn(cmd, { stdio: ["ignore", "ignore", "ignore"] }).unref(); return true; } catch { return false; } };
+    detach(["xdg-open", url]);
+    const claude = Bun.which("claude") ??
+      [join(process.env.HOME ?? "", ".local/state/omarchy/agent-accounts/bin/claude"), join(process.env.HOME ?? "", ".local/bin/claude")].find(existsSync);
+    if (!claude) { console.log(`${file}\n${url}\nclaude CLI not found: open a Claude conversation in ${ROOT} yourself.`); break; }
+    detach(["xdg-terminal-exec", `--dir=${ROOT}`, claude, BRIEF(name)]);
+    console.log(`${file}\n${url}`);
     break;
   }
   case "run": {

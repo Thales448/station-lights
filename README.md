@@ -37,7 +37,15 @@ station fire push           # or commit, success, fail, notify, celebrate
 station run bun test        # runs the command, then fires success or fail
 ```
 
-Any script can fire an event: `curl -X POST '127.0.0.1:6743/fire?name=notify'`.
+Any script can fire an event: `curl -X POST -H 'x-station: 1' '127.0.0.1:6743/fire?name=notify'`.
+
+## The bar menu
+
+Click the widget for a live mirror of the lights: the three front fans, CPU cooler, RAM and every key, with what each light means and its current value. Click a theme to switch, an animation to play it, or **Create theme** to design one.
+
+**Create theme** (`station create [name]`) drafts `themes/<name>.ts`, opens the studio canvas at `127.0.0.1:6743/studio/<name>`, and starts a Claude Code session in this folder with a design brief. Claude edits the file; the canvas reloads on every save. Click any light on the canvas to leave Claude a color note (saved to `themes/<name>.notes.md`), then tell it "check my notes".
+
+**Full guide** (`127.0.0.1:6743/`) is the big version: every theme explained, a simulator with presets, and Use / Preview buttons that drive the real lights.
 
 ## Make your own
 

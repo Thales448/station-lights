@@ -99,6 +99,16 @@ figcaption{color:var(--mute);font-size:14px;margin-bottom:14px}
 pre{background:#08090b;border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto;font-size:14px;margin:12px 0 0}
 .copy{min-height:36px;font-size:14px;margin-top:8px}
 code{font-family:ui-monospace,"JetBrains Mono",monospace;overflow-wrap:anywhere}
+.studio-box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:20px 32px;align-items:start;background:var(--panel);border:1px solid var(--acc);border-radius:18px;padding:22px}
+.studio-box p{color:#d6d9e0;margin-top:8px}.studio-box .hint{color:var(--mute);font-size:14px}
+#note-form label{color:var(--mute);font-size:14px}
+#note-form .row{display:flex;gap:8px;margin-top:6px}
+#note-form input[type=text]{flex:1;min-height:44px;background:#0f1013;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px}
+#note-form input[type=color]{width:52px;height:44px;border:1px solid var(--line);border-radius:10px;background:#0f1013;padding:4px}
+#note-list{margin:10px 0 0;padding-left:18px;color:#d6d9e0;font-size:14px}
+#mirror[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.studio #tabs,.studio .hero #t-actions{display:none}
+@media (max-width:900px){.studio-box{grid-template-columns:1fr}}
 @media (max-width:640px){.hero .wrap{grid-template-columns:1fr}.rig{column-gap:14px}}
 @media (prefers-reduced-motion:reduce){.fan svg{animation:none}.key,.fan,.cooler,.logo,.stick i{transition:none}}
 </style>
@@ -112,6 +122,25 @@ code{font-family:ui-monospace,"JetBrains Mono",monospace;overflow-wrap:anywhere}
 <section class="band hero"><div class="wrap">
   <div><h2 id="t-name">vitals</h2><p id="t-explain"></p></div>
   <div id="t-actions"></div>
+</div></section>
+
+<section class="band" id="studio" hidden style="padding-top:0"><div class="wrap studio-box">
+  <div>
+    <h3>Studio: <span id="studio-name"></span></h3>
+    <p>Claude is building this theme in your terminal. Every time it saves, this page reloads with the new code. Click any light to tell Claude what you want there.</p>
+    <p id="studio-wait" hidden>Waiting for the theme file to load. It may be brand new or mid-edit.</p>
+    <p class="hint">In the terminal, say “check my notes” and Claude reads everything you left here.</p>
+  </div>
+  <form id="note-form" data-part="general">
+    <label for="note-text">Note for <b id="note-part">the whole theme</b></label>
+    <div class="row">
+      <input type="color" id="note-color" value="#3b82f6" aria-label="Color">
+      <input type="text" id="note-text" maxlength="400" placeholder="e.g. turn this red when the CPU is over 80%">
+      <button type="submit">Add note</button>
+    </div>
+    <ul id="note-list"></ul>
+  </form>
+  <button id="mirror" aria-pressed="false">Show on my PC</button>
 </div></section>
 
 <section class="band stage" style="padding-top:0"><div class="wrap">

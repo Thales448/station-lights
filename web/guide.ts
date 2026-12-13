@@ -55,10 +55,13 @@ async function poll() {
 }
 if (served) { poll(); setInterval(poll, 500); }
 
-const post = (path: string) => fetch(path, { method: "POST" }).catch(() => {});
+const post = (path: string) => fetch(path, { method: "POST", headers: { "x-station": "1" } }).catch(() => {});
 
 // ---------- theme selection ----------
-let theme: Theme = themes.find((t) => t.name === location.hash.slice(1)) ?? themes.find((t) => t.name === "vitals") ?? themes[0];
+/** /studio/<name>: the canvas for designing one theme with Claude. */
+const studio = served ? (location.pathname.match(/^\/studio\/([a-z0-9-]{1,40})$/)?.[1] ?? null) : null;
+let theme: Theme =
+  themes.find((t) => t.name === (studio ?? location.hash.slice(1))) ?? themes.find((t) => t.name === "vitals") ?? themes[0];
 let themeStart = performance.now();
 const playing: { a: Animation; start: number; btn?: HTMLElement }[] = [];
 
@@ -272,6 +275,75 @@ function frame(now: number) {
   }
   paint(f, m);
   if (useLive && live && now - lastSync > 500) { sim = fromLive(live.m); syncSliders(); lastSync = now; }
+}
+
+// ---------- studio ----------
+if (studio) {
+  document.body.classList.add("studio");
+  ($("#studio") as HTMLElement).hidden = false;
+  $("#studio-name").textContent = studio;
+  if (theme.name !== studio) {
+    $("#studio-wait").hidden = false; // the file doesn't load yet (new, or a syntax error): keep waiting for edits
+  }
+  // Claude edits themes/<name>.ts; every save bumps /version and this page reloads with the new code.
+  let seen: number | null = null;
+  setInterval(async () => {
+    try {
+      const { version } = await (await fetch("/version", { cache: "no-store" })).json();
+      if (seen !== null && version !== seen) location.reload();
+      seen = version;
+    } catch {}
+  }, 1000);
+  // Mirror on the real lights by re-arming a short preview while the toggle is on.
+  let mirror: Timer | null = null;
+  const mbtn = $<HTMLButtonElement>("#mirror");
+  const arm = () => post(`/preview?name=${encodeURIComponent(studio)}&seconds=30`);
+  const setMirror = (on: boolean) => {
+    if (mirror) clearInterval(mirror);
+    mirror = on ? setInterval(arm, 25_000) : null;
+    if (on) arm();
+    mbtn.setAttribute("aria-pressed", String(on));
+    mbtn.textContent = on ? "Showing on my PC" : "Show on my PC";
+    try { sessionStorage.setItem("mirror", on ? "1" : ""); } catch {}
+  };
+  mbtn.addEventListener("click", () => setMirror(!mirror));
+  let restore = false;
+  try { restore = sessionStorage.getItem("mirror") === "1"; } catch {}
+  if (restore) setMirror(true);
+
+  // Click any light to leave a color note for the conversation.
+  const PARTS: Record<string, string> = { top: "Top fan", middle: "Middle fan", bottom: "Bottom fan", cpu: "CPU cooler", ram: "RAM sticks", logo: "Logo", keyboard: "Keyboard" };
+  const form = $<HTMLFormElement>("#note-form");
+  const pick = (p: string, color: string) => {
+    form.dataset.part = p;
+    $("#note-part").textContent = PARTS[p] ?? p;
+    ($("#note-color") as HTMLInputElement).value = color;
+    ($("#note-text") as HTMLInputElement).focus();
+  };
+  const hexOf = (el: HTMLElement) => {
+    const m = getComputedStyle(el).getPropertyValue("--c").match(/\d+/g) ?? getComputedStyle(el).backgroundColor.match(/\d+/g);
+    return m ? "#" + m.slice(0, 3).map((v) => Number(v).toString(16).padStart(2, "0")).join("") : "#3b82f6";
+  };
+  for (const p of Object.keys(PARTS)) for (const el of part(p)) {
+    el.style.cursor = "crosshair";
+    el.addEventListener("click", (e) => {
+      const target = (e.target as HTMLElement).closest(".key, .stick i") as HTMLElement | null;
+      pick(p, hexOf(target ?? el));
+      if (p === "keyboard" && target) ($("#note-text") as HTMLInputElement).placeholder = `${target.textContent || "Space"} key: what should it show?`;
+    });
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = ($("#note-text") as HTMLInputElement).value.trim();
+    if (!text) return;
+    const color = ($("#note-color") as HTMLInputElement).value;
+    const p = form.dataset.part ?? "general";
+    await post(`/note?theme=${encodeURIComponent(studio)}&part=${encodeURIComponent(p)}&color=${encodeURIComponent(color)}&text=${encodeURIComponent(text)}`);
+    const li = document.createElement("li");
+    li.textContent = `${PARTS[p] ?? "General"} · ${color}: ${text}`;
+    $("#note-list").prepend(li);
+    ($("#note-text") as HTMLInputElement).value = "";
+  });
 }
 
 renderTabs();

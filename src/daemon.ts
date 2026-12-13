@@ -1,6 +1,6 @@
 // stationd: owns the lights. Runs the active theme at ~30fps, plays animations over it,
 // hot-reloads themes/ and animations/, and takes commands on 127.0.0.1:6743.
-import { readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync, watch, renameSync } from "fs";
+import { readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync, watch, renameSync, appendFileSync } from "fs";
 import { join, basename } from "path";
 import { homedir } from "os";
 import { OpenRGB, type Device, type RGB } from "./openrgb";
@@ -12,6 +12,7 @@ import { watchGit } from "./gitwatch";
 import { buildGuide } from "./guide-build";
 
 let guideHtml: Promise<string> | null = null; // rebuilt after any theme or animation change
+let version = 0; // bumps on every theme/animation change; the studio reloads when it moves
 
 const ROOT = join(import.meta.dir, "..");
 const THEMES = join(ROOT, "themes");
@@ -51,9 +52,10 @@ let themes = loadDir<Theme>(THEMES);
 let anims = loadDir<Animation>(ANIMS);
 for (const [dir, reload] of [[THEMES, () => (themes = loadDir<Theme>(THEMES))], [ANIMS, () => (anims = loadDir<Animation>(ANIMS))]] as const) {
   let pending: Timer | null = null;
-  watch(dir, () => {
+  watch(dir, (_e, file) => {
+    if (file && !String(file).endsWith(".ts")) return; // notes and other files don't reload themes
     if (pending) clearTimeout(pending);
-    pending = setTimeout(() => { reload(); guideHtml = null; console.log(`[reload] ${basename(dir)}`); writeState(); }, 150);
+    pending = setTimeout(() => { reload(); guideHtml = null; version++; console.log(`[reload] ${basename(dir)}`); writeState(); }, 150);
   });
 }
 
@@ -153,7 +155,23 @@ function tick() {
     try { anim.render(f, { t, dt, m: metrics.m, p: t / anim.duration }); }
     catch (e) { report(`animation ${anim.name}: ${(e as Error).message}`); playing.splice(i, 1); }
   }
+  lastOut = f;
   try { push(f); } catch (e) { report(`push: ${(e as Error).message}`); rig = null; }
+}
+let lastOut: Frame | null = null;
+
+const hx = (c: RGB) => c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+/** The frame the lights are showing, as compact hex, for the bar menu and the studio. */
+function frameJson() {
+  const f = lastOut;
+  if (!f) return { ok: false };
+  const k = config.on ? 1 : 0;
+  const o = (c: RGB) => hx(scale(c, k));
+  return {
+    ok: true, theme: activeTheme()?.name,
+    fans: [o(f.fans.top), o(f.fans.middle), o(f.fans.bottom)], cpu: o(f.cpu), logo: o(f.logo),
+    ram: f.ram.map((s) => s.map(o)), keys: f.keys.map(o),
+  };
 }
 
 function report(msg: string) {
@@ -221,15 +239,32 @@ Bun.serve({
     const u = new URL(req.url);
     const q = (k: string) => u.searchParams.get(k) ?? "";
     const ok = (body: unknown = { ok: true }) => { writeState(); return Response.json(body); };
+    // Only this machine, by name: blocks DNS-rebinding pages from reading or driving the lights.
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.get("host") ?? "")) return new Response("forbidden", { status: 403 });
+    if (u.pathname === "/frame") return Response.json(frameJson());
+    if (u.pathname === "/layout") return Response.json(rig ? rig.layout.map((k) => [k.index, k.x, k.y, k.w]) : []);
+    if (u.pathname === "/version") return Response.json({ version });
     if (u.pathname === "/state") return new Response(lastState, { headers: { "content-type": "application/json" } });
     if (u.pathname === "/metrics")
       return Response.json({ theme: activeTheme()?.name, on: config.on, connected: !!rig, ramSticks: rig?.ramDevs.length ?? 0, m: metrics.m });
-    if (u.pathname === "/" || u.pathname === "/guide") {
-      guideHtml ??= buildGuide().catch((e) => `<!DOCTYPE html><pre>guide build failed: ${String(e).replace(/</g, "&lt;")}</pre>`);
+    if (u.pathname === "/" || u.pathname === "/guide" || u.pathname.startsWith("/studio/")) {
+      guideHtml ??= buildGuide().catch((e) => `<!DOCTYPE html><meta http-equiv="refresh" content="2"><pre>guide build failed (retrying): ${String(e).replace(/</g, "&lt;")}</pre>`);
       return guideHtml.then((h) => new Response(h, { headers: { "content-type": "text/html; charset=utf-8" } }));
     }
     if (req.method !== "POST") return new Response("POST only", { status: 405 });
+    // A custom header forces a CORS preflight, which this server never answers, so other websites can't POST here.
+    if (req.headers.get("x-station") !== "1") return new Response("missing x-station header", { status: 403 });
     switch (u.pathname) {
+      case "/note": {
+        // The studio canvas leaves design notes for the AI conversation building the theme.
+        const name = q("theme");
+        if (!/^[a-z0-9-]{1,40}$/.test(name) || !existsSync(join(THEMES, `${name}.ts`))) return Response.json({ ok: false, error: "no such theme" }, { status: 404 });
+        const part = q("part").replace(/[^a-z]/g, "").slice(0, 12);
+        const color = /^#[0-9a-f]{6}$/i.test(q("color")) ? q("color") : "";
+        const text = q("text").replace(/[\r\n]+/g, " ").slice(0, 400);
+        appendFileSync(join(THEMES, `${name}.notes.md`), `- ${new Date().toLocaleString()} · ${part || "general"}${color ? ` · ${color}` : ""}: ${text}\n`);
+        return Response.json({ ok: true });
+      }
       case "/theme": {
         if (!themes.has(q("name"))) return Response.json({ ok: false, error: `no theme ${q("name")}` }, { status: 404 });
         config.theme = q("name"); preview = null; themeStart = performance.now(); saveConfig();
