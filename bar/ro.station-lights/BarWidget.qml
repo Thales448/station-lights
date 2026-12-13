@@ -92,7 +92,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: !root.running ? "\u{F146C}" : root.lightsOn ? "\u{F1051} " + root.clip(root.info.theme, 14) : "\u{F1A4B}"
+    text: !root.running ? "\u{F146C}" : root.lightsOn ? "\u{F0210} " + root.clip(root.info.theme, 14) : "\u{F1A4B}"
     active: root.running && (!!root.info.error || root.info.connected === false)
     tooltipText: root.popupOpen ? "" : root.tooltip()
     onPressed: function(mouseButton) {
