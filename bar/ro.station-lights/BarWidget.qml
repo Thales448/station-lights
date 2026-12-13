@@ -109,22 +109,13 @@ BarWidget {
     elide: Text.ElideRight
   }
 
-  component Fan: Rectangle {
-    property color led: "#202228"
-    width: Style.space(40); height: width; radius: width / 2
-    color: "#0d0e11"
-    border.width: Math.max(3, Math.round(width * 0.12))
-    border.color: led
-    Rectangle { anchors.centerIn: parent; width: parent.width * 0.42; height: width; radius: width / 2; color: Qt.darker(parent.led, 3.2) }
-  }
-
   PopupCard {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(430))
+    contentWidth: popup.fittedContentWidth(Style.space(560))
     contentHeight: popup.fittedContentHeight(column.implicitHeight)
 
     Column {
@@ -148,80 +139,15 @@ BarWidget {
         onTriggered: { if (root.bar) root.bar.run("systemctl --user start station-lights") }
       }
 
-      // Live mirror of the case front and side window, with what each light means.
-      Row {
+      // The OMEN case, lit live, each light labeled with its value and meaning.
+      OmenCase {
         visible: root.running
         width: parent.width
-        spacing: Style.space(12)
-
-        Rectangle {
-          id: caseFront
-          width: Style.space(58); height: frontCol.implicitHeight + Style.space(16)
-          radius: Style.space(8)
-          color: "#16171b"; border.color: "#2c2e36"
-          Column {
-            id: frontCol
-            anchors.centerIn: parent
-            spacing: Style.space(6)
-            Fan { led: root.partColor("top") }
-            Fan { led: root.partColor("middle") }
-            Fan { led: root.partColor("bottom") }
-            Rectangle {
-              anchors.horizontalCenter: parent.horizontalCenter
-              width: Style.space(10); height: width; rotation: 45; color: "transparent"
-              border.width: 2; border.color: root.frame && root.frame.ok ? root.hex(root.frame.logo) : "#333"
-            }
-          }
-        }
-
-        Column {
-          spacing: Style.space(8)
-          Fan { width: Style.space(44); led: root.partColor("cpu") }
-          Row {
-            spacing: Style.space(5)
-            anchors.horizontalCenter: parent.horizontalCenter
-            Repeater {
-              model: 2
-              delegate: Column {
-                required property int index
-                readonly property int stick: index
-                spacing: 1
-                Repeater {
-                  model: 12
-                  delegate: Rectangle {
-                    required property int index
-                    width: Style.space(9); height: Style.space(6); radius: 1
-                    // Frames list LEDs bottom to top; a Column draws top to bottom.
-                    color: root.frame && root.frame.ok && root.frame.ram ? root.hex(root.frame.ram[parent.stick][11 - index]) : "#202228"
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        // What each light means, with its live value.
-        Column {
-          width: parent.width - caseFront.width - Style.space(44) - Style.space(24)
-          spacing: Style.space(5)
-          Repeater {
-            model: root.running ? root.parts.filter(p => root.info.legend && root.info.legend[p] && p !== "keyboard") : []
-            delegate: Column {
-              required property string modelData
-              width: parent.width
-              Row {
-                spacing: Style.space(6)
-                Rectangle { width: Style.space(8); height: width; radius: width / 2; color: root.partColor(modelData); anchors.verticalCenter: parent.verticalCenter }
-                Label { text: strings.t("legend." + modelData); opacity: 0.65; font.pixelSize: Style.font.bodySmall }
-                Label {
-                  text: root.clip((root.info.readout || {})[modelData], 24)
-                  font.bold: true; font.pixelSize: Style.font.bodySmall
-                }
-              }
-              Label { width: parent.width; text: root.clip(root.info.legend[modelData], 70); font.pixelSize: Style.font.bodySmall }
-            }
-          }
-        }
+        height: implicitHeight
+        frame: root.frame
+        readout: root.info.readout || {}
+        legend: root.info.legend || {}
+        spinning: root.popupOpen
       }
 
       // The keyboard, key by key.
