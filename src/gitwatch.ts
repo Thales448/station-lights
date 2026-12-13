@@ -26,24 +26,36 @@ function readFrom(file: string, offset: number, size: number): string {
 
 export function watchGit(fire: Fire, root = join(homedir(), "Projects")) {
   const sizes = new Map<string, number>();
-  let files: { repo: string; file: string; kind: "head" | "remote" }[] = [];
+  let repos: string[] = [];
   const lastPush = new Map<string, number>();
+  const known = new Set<string>(); // repos whose existing history has been skipped
 
   const scan = () => {
-    files = [];
-    if (!existsSync(root)) return;
-    for (const d of readdirSync(root)) {
-      const git = join(root, d, ".git");
-      if (!existsSync(join(git, "logs"))) continue;
-      files.push({ repo: d, file: join(git, "logs", "HEAD"), kind: "head" });
-      for (const f of walk(join(git, "logs", "refs", "remotes"))) files.push({ repo: d, file: f, kind: "remote" });
-    }
-    // Files seen for the first time start at their current end, so old history never replays.
-    for (const { file } of files) if (!sizes.has(file)) sizes.set(file, safeSize(file));
+    repos = existsSync(root) ? readdirSync(root).filter((d) => existsSync(join(root, d, ".git", "logs"))) : [];
   };
 
+  // Remote ref logs are listed on every poll: a push to a new branch or remote creates a new file,
+  // and that push is in it.
+  const files = () =>
+    repos.flatMap((d) => {
+      const logs = join(root, d, ".git", "logs");
+      return [
+        { repo: d, file: join(logs, "HEAD"), kind: "head" as const },
+        ...walk(join(logs, "refs", "remotes")).map((f) => ({ repo: d, file: f, kind: "remote" as const })),
+      ];
+    });
+
   const poll = () => {
-    for (const { repo, file, kind } of files) {
+    const all = files();
+    // The first time a repo is seen (startup, or a fresh clone) its files start at their current end, so
+    // old history never replays. A file that appears later in a known repo is new activity: read it whole.
+    for (const r of new Set(all.map((f) => f.repo))) {
+      if (known.has(r)) continue;
+      known.add(r);
+      for (const f of all) if (f.repo === r) sizes.set(f.file, safeSize(f.file));
+    }
+    for (const { repo, file, kind } of all) {
+      if (!sizes.has(file)) sizes.set(file, 0);
       const size = safeSize(file);
       const prev = sizes.get(file) ?? size;
       sizes.set(file, size);
@@ -60,6 +72,7 @@ export function watchGit(fire: Fire, root = join(homedir(), "Projects")) {
   };
 
   scan();
+  poll();
   setInterval(scan, 30_000);
   setInterval(poll, 750);
 }
