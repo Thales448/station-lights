@@ -52,7 +52,7 @@ station on | off | toggle
 
 | Theme | Top fan | Middle fan | Bottom fan | Keyboard |
 |---|---|---|---|---|
-| **music** | bass | mids | highs | Fn+F1 mirror · Fn+F2 wave · Fn+F3 club |
+| **music** | highs | mids | bass | Fn+F1 mirror · Fn+F2 wave · Fn+F3 club; RAM: lows and highs |
 | **vitals** | CPU load | memory | CPU temp | F1–F12 per-core load, 1–0 memory gauge |
 | **flow** | download | upload | disk I/O | waves: right = download, left = upload |
 | **momentum** | ≥6 commits/h | ≥3 commits/h | ≥1 commit/h | 1–0 = commits today |

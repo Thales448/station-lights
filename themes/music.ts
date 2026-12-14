@@ -75,7 +75,7 @@ export default defineTheme({
   explain:
     "Fn+F1 mirrors the bar: the song is born in the middle of the keyboard and travels outward in rows, bass in the middle rows and highs on the top and bottom. " +
     "Fn+F2 is the drifting wave, bass on the left and highs on the right. Fn+F3 is a club: keys flicker in rapid succession and every kick fires a strobe. " +
-    "The front fans are bass, mids and highs, black when the part is quiet and full color on a hit. No white, no yellow.",
+    "The front fans run low to high from the bottom up: bass, mids, highs, black when the part is quiet and full color on a hit. No white, no yellow.",
   behaviors: ["Mirror: the bar's rows, outward from the middle", "Wave: bass left, highs right", "Club: chaos and strobes"],
   defaultBehavior: 2,
   // The top-bar strip while this theme is on. Save to restyle the bar live (within 2 s).
@@ -99,9 +99,9 @@ export default defineTheme({
     glassRight: 0.45,   // dimming over the status icons
   },
   legend: {
-    top: "Bass, flashes on every kick",
+    top: "Highs",
     middle: "Mids",
-    bottom: "Highs",
+    bottom: "Bass, flashes on every kick",
     cpu: "Strobes on the kick",
     keyboard: "Fn+F1 mirror · Fn+F2 wave · Fn+F3 club. No white or yellow.",
     ram: "Stick 1 the lows, stick 2 the highs, each with a falling peak",
@@ -123,9 +123,10 @@ export default defineTheme({
     // ---- fans: drastic. Black when a part is quiet, full color on a hit, and the hue jumps on each kick.
     const idle = heard.silent ? 0.06 + 0.06 * Math.sin(t * 1.2) : 0;
     const step = beats * 0.17;
-    f.fans.top = neon(0.05 + step, Math.max(idle, punch(bass), beat));
+    // Low to high, bottom to top: bass on the bottom fan, highs on the top.
+    f.fans.bottom = neon(0.05 + step, Math.max(idle, punch(bass), beat));
     f.fans.middle = neon(0.4 + step + pitch * 0.3, Math.max(idle, punch(mids, 1.6)));
-    f.fans.bottom = neon(0.75 + step, Math.max(idle, punch(highs, 1.4)));
+    f.fans.top = neon(0.75 + step, Math.max(idle, punch(highs, 1.4)));
     f.cpu = beat > 0.5 ? neon(0.55 + step, 1) : neon(0.25 + drift, punch(heard.loudness) * 0.4);
     f.logo = f.bar = neon(0.5 + step, Math.max(idle, beat * 0.8));
     // ---- RAM: stick 1 the lows, stick 2 the highs, each a smooth meter with a falling peak pixel.
