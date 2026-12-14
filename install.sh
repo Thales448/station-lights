@@ -28,11 +28,31 @@ exec "$BUN" "$ROOT/src/cli.ts" "\$@"
 EOF
 chmod +x "$HOME/.local/bin/station"
 
-# The engine, as a user service that starts with the graphical session.
+# OpenRGB as a headless server on 127.0.0.1 only, started at login so the lights come back after a
+# reboot. If something else already runs an OpenRGB server on port 6742, this one exits and the
+# engine uses that one instead.
+OPENRGB="$(command -v openrgb || echo /usr/bin/openrgb)"
+cat >"$HOME/.config/systemd/user/station-lights-openrgb.service" <<EOF
+[Unit]
+Description=OpenRGB server for station-lights
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=$OPENRGB --server --server-host 127.0.0.1 --server-port 6742
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+
+# The engine, as a user service that starts with the graphical session, after OpenRGB.
 cat >"$HOME/.config/systemd/user/station-lights.service" <<EOF
 [Unit]
 Description=station-lights: data-driven RGB for this machine
-After=graphical-session.target
+After=graphical-session.target station-lights-openrgb.service
+Wants=station-lights-openrgb.service
 PartOf=graphical-session.target
 
 [Service]
@@ -44,7 +64,6 @@ RestartSec=3
 WantedBy=graphical-session.target
 EOF
 systemctl --user daemon-reload
-systemctl --user enable --now station-lights.service
+systemctl --user enable --now station-lights-openrgb.service station-lights.service
 
-echo "station-lights engine installed and running. Try: station status"
-echo "OpenRGB must run as a server (openrgb --server) for the lights to respond."
+echo "station-lights engine installed and running, with its own OpenRGB server. Try: station status"

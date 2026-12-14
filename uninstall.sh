@@ -5,8 +5,8 @@
 #   omarchy plugin remove io.github.thales448.station-lights
 set -euo pipefail
 
-systemctl --user disable --now station-lights.service 2>/dev/null || true
-rm -f "$HOME/.config/systemd/user/station-lights.service"
+systemctl --user disable --now station-lights.service station-lights-openrgb.service 2>/dev/null || true
+rm -f "$HOME/.config/systemd/user/station-lights.service" "$HOME/.config/systemd/user/station-lights-openrgb.service"
 systemctl --user daemon-reload
 rm -f "$HOME/.local/bin/station"
 
