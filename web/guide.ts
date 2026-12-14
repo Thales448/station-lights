@@ -1,6 +1,6 @@
 // The visual guide. Runs the real themes and animations against live numbers (when served by stationd)
 // or simulated ones (anywhere else), and paints a drawing of the case, side window and keyboard.
-import { Frame, type Theme, type Animation, type Metrics, type RGB } from "../src/api";
+import { Frame, PALETTES, paletteByName, gradient, type Theme, type Animation, type Metrics, type RGB } from "../src/api";
 import { buildLayout, DEFAULT_LED_NAMES } from "../src/keyboard";
 import { themes, animations } from "./registry.gen";
 
@@ -14,15 +14,15 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 // ---------- metrics: simulated or live ----------
 const PHASE_MIN = { closed: 0, pre: 330, open: 390, after: 240 } as const;
 type Sim = { cpu: number; mem: number; temp: number; gpu: number; rx: number; tx: number; rd: number; wr: number;
-  ch: number; ct: number; ph: number; phase: keyof typeof PHASE_MIN; prog: number };
+  ch: number; ct: number; ph: number; phase: keyof typeof PHASE_MIN; prog: number; kpm: number };
 
 const PRESETS: Record<string, Sim> = {
-  Idle:        { cpu: 4, mem: 32, temp: 42, gpu: 2, rx: 3.2, tx: 2.8, rd: 3, wr: 3.5, ch: 0, ct: 2, ph: 0, phase: "closed", prog: 0 },
-  Coding:      { cpu: 22, mem: 48, temp: 55, gpu: 12, rx: 4.6, tx: 4, rd: 4.5, wr: 5, ch: 4, ct: 9, ph: 1, phase: "open", prog: 55 },
-  Compiling:   { cpu: 92, mem: 71, temp: 81, gpu: 8, rx: 4, tx: 3.5, rd: 7.4, wr: 7.1, ch: 2, ct: 6, ph: 0, phase: "open", prog: 30 },
-  Gaming:      { cpu: 58, mem: 64, temp: 74, gpu: 97, rx: 5.5, tx: 4.8, rd: 6, wr: 4, ch: 0, ct: 3, ph: 0, phase: "after", prog: 40 },
-  Downloading: { cpu: 14, mem: 40, temp: 52, gpu: 4, rx: 7.9, tx: 5.2, rd: 4, wr: 7.8, ch: 1, ct: 4, ph: 0, phase: "pre", prog: 70 },
-  Overheating: { cpu: 99, mem: 94, temp: 93, gpu: 90, rx: 4, tx: 4, rd: 5, wr: 5, ch: 0, ct: 1, ph: 0, phase: "open", prog: 94 },
+  Idle:        { cpu: 4, mem: 32, temp: 42, gpu: 2, rx: 3.2, tx: 2.8, rd: 3, wr: 3.5, ch: 0, ct: 2, ph: 0, phase: "closed", prog: 0, kpm: 0 },
+  Coding:      { cpu: 22, mem: 48, temp: 55, gpu: 12, rx: 4.6, tx: 4, rd: 4.5, wr: 5, ch: 4, ct: 9, ph: 1, phase: "open", prog: 55, kpm: 240 },
+  Compiling:   { cpu: 92, mem: 71, temp: 81, gpu: 8, rx: 4, tx: 3.5, rd: 7.4, wr: 7.1, ch: 2, ct: 6, ph: 0, phase: "open", prog: 30, kpm: 30 },
+  Gaming:      { cpu: 58, mem: 64, temp: 74, gpu: 97, rx: 5.5, tx: 4.8, rd: 6, wr: 4, ch: 0, ct: 3, ph: 0, phase: "after", prog: 40, kpm: 60 },
+  Downloading: { cpu: 14, mem: 40, temp: 52, gpu: 4, rx: 7.9, tx: 5.2, rd: 4, wr: 7.8, ch: 1, ct: 4, ph: 0, phase: "pre", prog: 70, kpm: 0 },
+  Overheating: { cpu: 99, mem: 94, temp: 93, gpu: 90, rx: 4, tx: 4, rd: 5, wr: 5, ch: 0, ct: 1, ph: 0, phase: "open", prog: 94, kpm: 0 },
 };
 let sim: Sim = { ...PRESETS.Coding };
 
@@ -36,10 +36,31 @@ function simMetrics(t: number): Metrics {
     netRx: 10 ** sim.rx, netTx: 10 ** sim.tx, diskRead: 10 ** sim.rd, diskWrite: 10 ** sim.wr,
     commitsHour: sim.ch, commitsToday: sim.ct, pushesHour: sim.ph, eventsHour: sim.ch + sim.ph,
     market: { phase: sim.phase, progress: sim.phase === "closed" ? 0 : sim.prog / 100, minutesLeft: (1 - sim.prog / 100) * len },
+    typing: simTyping(sim.kpm),
   };
 }
 
-let live: { theme?: string; ramSticks: number; m: Metrics; connected: boolean } | null = null;
+// A pretend typist. stationd never sends real key names to the page, so the canvas always shows simulated
+// presses: at the slider's speed, or at your real speed in live mode. Letters and Space, like ordinary typing.
+const TYPED = "ETAOINSHRDLUCMFWYPGBVK".split("").concat(["Space", "Space", "Space", "Backspace", "Enter", "Left Shift", ".", ","]);
+const typist = { presses: [] as { key: string; at: number }[], lastAt: 0, streakStart: 0, lastTick: 0 };
+function simTyping(kpm: number): Metrics["typing"] {
+  const now = Date.now();
+  const dt = typist.lastTick ? Math.min(0.2, (now - typist.lastTick) / 1000) : 0;
+  typist.lastTick = now;
+  // Bursts: type for a while, pause, type again. Poisson presses at kpm while in a burst.
+  const bursting = Math.sin(now / 1000 * 0.7) > -0.6;
+  if (kpm > 0 && bursting && Math.random() < (kpm / 60) * dt) {
+    if (now - typist.lastAt > 3000) typist.streakStart = now;
+    typist.lastAt = now;
+    typist.presses.push({ key: TYPED[Math.floor(Math.random() * TYPED.length)], at: now });
+  }
+  while (typist.presses.length && now - typist.presses[0].at > 3000) typist.presses.shift();
+  const idle = typist.lastAt ? (now - typist.lastAt) / 1000 : 1e6;
+  return { kpm, idle, streak: idle <= 3 ? (now - typist.streakStart) / 1000 : 0, lastAt: typist.lastAt, presses: typist.presses };
+}
+
+let live: { theme?: string; ramSticks: number; m: Metrics; connected: boolean; palette?: string } | null = null;
 let useLive = false;
 const served = location.protocol.startsWith("http") && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 
@@ -51,11 +72,34 @@ async function poll() {
     live = await r.json();
     if (first) { useLive = true; renderMode(); renderActions(); renderRam(); }
     else { renderActions(); }
+    // Follow the PC's palette (the bar menu or CLI may change it), unless a click here is still in flight.
+    if (live?.palette && live.palette !== palette.name && performance.now() - pickedAt > 1500) { palette = paletteByName(live.palette); renderPalettes(); }
   } catch { if (live) { live = null; useLive = false; renderMode(); } }
 }
-if (served) { poll(); setInterval(poll, 500); }
 
 const post = (path: string) => fetch(path, { method: "POST", headers: { "x-station": "1" } }).catch(() => {});
+
+// ---------- color palette ----------
+// Live: the palette the PC is using, and a click changes the real lights. Offline: remembered in this browser.
+let palette = paletteByName(localStorage.getItem("station-palette") ?? undefined);
+let pickedAt = -1e9;
+const toHex = (c: RGB) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+function renderPalettes() {
+  const box = $("#palettes");
+  box.innerHTML = `<span class="lbl">Colors</span>` + PALETTES.map((p) => {
+    const stops = [0, 0.25, 0.5, 0.75, 1].map((v) => toHex(gradient(p.ramp, v))).join(",");
+    return `<button data-p="${p.name}" aria-pressed="${p.name === palette.name}"><span class="sw" style="background:linear-gradient(90deg,${stops})"></span>${p.label}</button>`;
+  }).join("");
+  box.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
+    palette = paletteByName(b.dataset.p);
+    pickedAt = performance.now();
+    localStorage.setItem("station-palette", palette.name);
+    if (useLive && live) post(`/palette?name=${encodeURIComponent(palette.name)}`);
+    renderPalettes();
+  }));
+}
+renderPalettes();
+if (served) { poll(); setInterval(poll, 500); }
 
 // ---------- theme selection ----------
 /** /studio/<name>: the canvas for designing one theme with Claude. */
@@ -214,6 +258,7 @@ const SLIDERS: [keyof Sim, string, number, number, number, (v: number) => string
   ["ct", "Commits today", 0, 30, 1, String],
   ["ph", "Pushes this hour", 0, 8, 1, String],
   ["prog", "Through the market phase", 0, 100, 1, (v) => `${v}%`],
+  ["kpm", "Typing speed", 0, 500, 10, (v) => `${v} keys/min`],
 ];
 $("#presets").innerHTML = Object.keys(PRESETS).map((p) => `<button data-p="${p}">${p}</button>`).join("");
 $("#sliders").innerHTML =
@@ -246,7 +291,7 @@ function fromLive(m: Metrics): Sim {
   const lg = (b: number) => Math.round(Math.log10(Math.max(1, b)) * 10) / 10;
   return { cpu: Math.round(m.cpu * 100), mem: Math.round(m.mem * 100), temp: Math.round(m.cpuTemp), gpu: Math.max(0, Math.round(m.gpu * 100)),
     rx: lg(m.netRx), tx: lg(m.netTx), rd: lg(m.diskRead), wr: lg(m.diskWrite), ch: m.commitsHour, ct: m.commitsToday,
-    ph: m.pushesHour, phase: m.market.phase, prog: Math.round(m.market.progress * 100) };
+    ph: m.pushesHour, phase: m.market.phase, prog: Math.round(m.market.progress * 100), kpm: Math.round(m.typing?.kpm ?? 0) };
 }
 
 $("#copy").addEventListener("click", async () => {
@@ -263,15 +308,15 @@ function frame(now: number) {
   const dt = (now - last) / 1000;
   last = now;
   const t = (now - themeStart) / 1000;
-  const m = useLive && live ? live.m : simMetrics(now / 1000);
+  const m = useLive && live ? { ...live.m, typing: simTyping(live.m.typing?.kpm ?? 0) } : simMetrics(now / 1000);
   const f = new Frame(layout, layout.length);
-  try { theme.render(f, { t, dt, m }); } catch (e) { console.error(e); }
+  try { theme.render(f, { t, dt, m, palette }); } catch (e) { console.error(e); }
   for (let i = playing.length - 1; i >= 0; i--) {
     const { a, start, btn } = playing[i];
     const at = (now - start) / 1000;
     if (at >= a.duration) { playing.splice(i, 1); if (btn) btn.style.width = "0"; continue; }
     if (btn) btn.style.width = `${(at / a.duration) * 100}%`;
-    try { a.render(f, { t: at, dt, m, p: at / a.duration }); } catch (e) { console.error(e); }
+    try { a.render(f, { t: at, dt, m, palette, p: at / a.duration }); } catch (e) { console.error(e); }
   }
   paint(f, m);
   if (useLive && live && now - lastSync > 500) { sim = fromLive(live.m); syncSliders(); lastSync = now; }

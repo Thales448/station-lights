@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 
@@ -52,6 +53,7 @@ Item {
       Repeater {
         model: fan.bladeCount
         delegate: Rectangle {
+          id: blade
           required property int index
           x: blades.width / 2
           y: blades.height / 2 - height / 2
@@ -59,7 +61,7 @@ Item {
           height: blades.width * 0.2
           radius: height / 2
           color: Qt.darker(fan.led, 2.6)
-          transform: Rotation { origin.x: 0; origin.y: blades.width * 0.1; angle: index * 360 / fan.bladeCount }
+          transform: Rotation { origin.x: 0; origin.y: blades.width * 0.1; angle: blade.index * 360 / fan.bladeCount }
         }
       }
       RotationAnimator on rotation {

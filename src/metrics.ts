@@ -21,6 +21,21 @@ export interface Metrics {
   pushesHour: number;     // pushes the station saw in the last 60 minutes
   eventsHour: number;     // every fired event in the last 60 minutes
   market: Market;
+  typing: Typing;
+}
+
+/** Your typing on the HyperX keyboard. Key names stay inside stationd; /metrics and the studio only see the numbers. */
+export interface Typing {
+  /** keys per minute over the last ~10 s, smoothed (fast typing is 300+) */
+  kpm: number;
+  /** seconds since the last keypress (1e6 before the first one) */
+  idle: number;
+  /** seconds of unbroken typing (no pause over 3 s), 0 when idle */
+  streak: number;
+  /** Date.now() of the last keypress, 0 before the first one */
+  lastAt: number;
+  /** presses in the last 3 s, oldest first; key matches f.key() names. Age in seconds: (Date.now() - at) / 1000 */
+  presses: { key: string; at: number }[];
 }
 
 export interface Market {
@@ -92,7 +107,7 @@ export class MetricSampler {
   m: Metrics = {
     cpu: 0, cores: [], mem: 0, swap: 0, load1: 0, cpuTemp: 0, gpu: -1, gpuTemp: -1,
     netRx: 0, netTx: 0, diskRead: 0, diskWrite: 0, commitsHour: 0, commitsToday: 0,
-    pushesHour: 0, eventsHour: 0, market: marketNow(),
+    pushesHour: 0, eventsHour: 0, market: marketNow(), typing: { kpm: 0, idle: 1e6, streak: 0, lastAt: 0, presses: [] },
   };
   private lastCpu = readCpu();
   private lastNet = netBytes();

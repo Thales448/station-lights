@@ -37,6 +37,11 @@ header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justif
 #t-explain{font-size:17px;max-width:68ch;margin-top:14px;color:#d6d9e0}
 #t-actions{display:flex;gap:8px;flex-wrap:wrap}
 #t-actions .on{color:#2bff88;font-size:14px;align-self:center}
+.palettes{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.palettes .lbl{font-size:13px;color:#9aa0ad;margin-right:4px}
+.palettes button{display:flex;align-items:center;gap:6px;text-transform:none}
+.palettes button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.palettes .sw{width:34px;height:10px;border-radius:5px;display:inline-block}
 .stage .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px}
 figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
 figcaption{color:var(--mute);font-size:14px;margin-bottom:14px}
@@ -120,7 +125,7 @@ code{font-family:ui-monospace,"JetBrains Mono",monospace;overflow-wrap:anywhere}
 </div></header>
 
 <section class="band hero"><div class="wrap">
-  <div><h2 id="t-name">vitals</h2><p id="t-explain"></p></div>
+  <div><h2 id="t-name">vitals</h2><p id="t-explain"></p><div class="palettes" id="palettes" role="group" aria-label="Colors"></div></div>
   <div id="t-actions"></div>
 </div></section>
 

@@ -6,10 +6,13 @@ import { homedir } from "os";
 import { OpenRGB, type Device, type RGB } from "./openrgb";
 import { buildLayout, type Key } from "./keyboard";
 import { MetricSampler } from "./metrics";
-import { Frame, type Theme, type Animation } from "./api";
+import { watchTyping } from "./typing";
+import { Frame, STRIP_DEFAULTS, type Theme, type Animation } from "./api";
 import { scale } from "./color";
+import { PALETTES, paletteByName } from "./palettes";
 import { watchGit } from "./gitwatch";
 import { buildGuide } from "./guide-build";
+import { startAudio } from "./audio";
 
 let guideHtml: Promise<string> | null = null; // rebuilt after any theme or animation change
 let version = 0; // bumps on every theme/animation change; the studio reloads when it moves
@@ -28,8 +31,14 @@ const CASE_FPS = 15; // the Omen case controller is a slow HID device
 mkdirSync(CONFIG_DIR, { recursive: true });
 mkdirSync(STATE_DIR, { recursive: true });
 
-interface Config { theme: string; brightness: number; on: boolean }
-const config: Config = { theme: "vitals", brightness: 1, on: true, ...(existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, "utf8")) : {}) };
+interface Config {
+  theme: string; brightness: number; on: boolean; palette: string;
+  /** Behavior (1..3) picked per theme with Fn+F1/F2/F3. */
+  behaviors: Record<string, 1 | 2 | 3>;
+  /** The raw HID reports this keyboard sends for Fn+F1, Fn+F2, Fn+F3, learned with `station learn-fn`. */
+  fnKeys: string[];
+}
+const config: Config = { theme: "vitals", brightness: 1, on: true, palette: "ocean", behaviors: {}, fnKeys: [], ...(existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, "utf8")) : {}) };
 const saveConfig = () => writeFileSync(CONFIG, JSON.stringify(config, null, 2));
 
 // ---------- module loading with hot reload ----------
@@ -60,7 +69,9 @@ for (const [dir, reload] of [[THEMES, () => (themes = loadDir<Theme>(THEMES))], 
 }
 
 // ---------- hardware ----------
-interface Rig { client: OpenRGB; caseDev: Device; kbDev: Device; ramDevs: Device[]; layout: Key[]; zone: Record<string, number> }
+/** One RAM stick: a run of LEDs on an OpenRGB device. Kingston Fury lists every slot as a zone of one device. */
+interface Stick { dev: Device; start: number; count: number }
+interface Rig { client: OpenRGB; caseDev: Device; kbDev: Device; ramDevs: Device[]; sticks: Stick[]; layout: Key[]; zone: Record<string, number> }
 let rig: Rig | null = null;
 let lastCase = "";
 let lastKb = "";
@@ -78,14 +89,20 @@ async function connect(): Promise<Rig> {
   const kbDev = devs.find((d) => d.zones.some((z) => /keyboard/i.test(z.name)));
   if (!caseDev || !kbDev) throw new Error(`expected an Omen case and a keyboard, found: ${devs.map((d) => d.name).join(", ")}`);
   // OpenRGB device type 1 is DRAM. Sticks appear here once OpenRGB can detect them.
-  const ramDevs = devs.filter((d) => d.type === 1 || /dram|fury.*ddr/i.test(d.name)).slice(0, 2);
+  const ramDevs = devs.filter((d) => d.type === 1 || /dram|fury.*ddr/i.test(d.name));
+  const sticks: Stick[] = ramDevs
+    .flatMap((dev) => dev.zones.length > 1
+      ? dev.zones.map((z) => ({ dev, start: z.startIndex, count: z.ledsCount }))
+      : [{ dev, start: 0, count: dev.leds.length }])
+    .filter((s) => s.count > 0)
+    .slice(0, 2);
   for (const d of [caseDev, kbDev, ...ramDevs]) client.setCustomMode(d.index);
   const zone: Record<string, number> = {};
   caseDev.zones.forEach((z, i) => (zone[z.name] = i));
   lastCase = lastKb = "";
   lastRam = [];
-  console.log(`[rig] ${caseDev.name} + ${kbDev.name} (${kbDev.leds.length} keys) + ${ramDevs.length} RAM sticks`);
-  return { client, caseDev, kbDev, ramDevs, layout: buildLayout(kbDev.leds), zone };
+  console.log(`[rig] ${caseDev.name} + ${kbDev.name} (${kbDev.leds.length} keys) + ${sticks.length} RAM sticks`);
+  return { client, caseDev, kbDev, ramDevs, sticks, layout: buildLayout(kbDev.leds), zone };
 }
 
 function push(f: Frame) {
@@ -114,16 +131,61 @@ function push(f: Frame) {
   if (kbKey !== lastKb) { rig.client.updateLeds(rig.kbDev.index, kb); lastKb = kbKey; }
   // OpenRGB lists DRAM LEDs top to bottom on most sticks; frames are bottom to top. Flip with STATION_RAM_FLIP=0.
   rig.ramDevs.forEach((d, i) => {
-    let col = resample(f.ram[i] ?? f.ram[0], d.leds.length).map(c);
-    if (process.env.STATION_RAM_FLIP !== "0") col = col.reverse();
-    const key = col.join();
-    if (key !== lastRam[i]) { rig!.client.updateLeds(d.index, col); lastRam[i] = key; }
+    const all: RGB[] = d.leds.map(() => [0, 0, 0]);
+    rig!.sticks.forEach((s, si) => {
+      if (s.dev !== d) return;
+      let col = resample(f.ram[si] ?? f.ram[0], s.count).map(c);
+      if (process.env.STATION_RAM_FLIP !== "0") col = col.reverse();
+      col.forEach((v, j) => (all[s.start + j] = v));
+    });
+    const key = all.join();
+    if (key !== lastRam[i]) { rig!.client.updateLeds(d.index, all); lastRam[i] = key; }
   });
 }
 let lastCaseAt = 0;
 
 // ---------- render loop ----------
 const metrics = new MetricSampler().start();
+const audio = startAudio();
+// ---------- behaviors (Fn+F1 / F2 / F3) ----------
+let learning: { until: number; got: string[] } | null = null;
+function behaviorOf(theme: Theme | undefined): 1 | 2 | 3 {
+  if (!theme) return 1;
+  return config.behaviors[theme.name] ?? theme.defaultBehavior ?? 1;
+}
+function setBehavior(n: number) {
+  const theme = activeTheme();
+  if (!theme || !(n === 1 || n === 2 || n === 3)) return false;
+  config.behaviors[theme.name] = n;
+  saveConfig();
+  console.log(`[behavior] ${theme.name} → ${n}`);
+  writeState();
+  return true;
+}
+function onSpecial(hex: string) {
+  if (learning && Date.now() < learning.until) {
+    if (!learning.got.includes(hex)) learning.got.push(hex);
+    if (learning.got.length === 3) {
+      config.fnKeys = learning.got; learning = null; saveConfig();
+      console.log(`[fn] learned ${config.fnKeys.join(" ")}`);
+      writeState();
+    }
+    return;
+  }
+  learning = null;
+  const i = config.fnKeys.indexOf(hex);
+  if (i >= 0) setBehavior(i + 1);
+  else if (!config.fnKeys.length && Date.now() - lastUnmappedLog > 600_000) {
+    // A hint, at most every 10 minutes and only until Fn keys are learned. Never the report bytes:
+    // if an echo of a normal key ever slipped past typing.ts, its bytes would name the key.
+    lastUnmappedLog = Date.now();
+    console.log("[fn] special key pressed; run `station learn-fn` to bind Fn+F1/F2/F3");
+  }
+}
+let lastUnmappedLog = 0;
+watchTyping(metrics.m.typing, report, onSpecial);
+/** Metrics for HTTP readers: typing as numbers only, never which keys were pressed. */
+const publicMetrics = () => ({ ...metrics.m, typing: { ...metrics.m.typing, presses: [] } });
 let themeStart = performance.now();
 let preview: { name: string; until: number } | null = null;
 const playing: { anim: Animation; start: number }[] = [];
@@ -144,7 +206,7 @@ function tick() {
   const f = new Frame(rig.layout, rig.kbDev.leds.length);
   const theme = activeTheme();
   try {
-    theme?.render(f, { t: (now - themeStart) / 1000, dt, m: metrics.m });
+    theme?.render(f, { t: (now - themeStart) / 1000, dt, m: metrics.m, palette: paletteByName(config.palette), audio: audio.current(), behavior: behaviorOf(theme) });
   } catch (e) {
     report(`theme ${theme?.name}: ${(e as Error).message}`);
   }
@@ -152,7 +214,7 @@ function tick() {
     const { anim, start } = playing[i];
     const t = (now - start) / 1000;
     if (t >= anim.duration) { playing.splice(i, 1); continue; }
-    try { anim.render(f, { t, dt, m: metrics.m, p: t / anim.duration }); }
+    try { anim.render(f, { t, dt, m: metrics.m, palette: paletteByName(config.palette), audio: audio.current(), behavior: behaviorOf(theme), p: t / anim.duration }); }
     catch (e) { report(`animation ${anim.name}: ${(e as Error).message}`); playing.splice(i, 1); }
   }
   lastOut = f;
@@ -197,10 +259,16 @@ function writeState() {
     on: config.on,
     brightness: config.brightness,
     theme: theme?.name ?? null,
+    palette: paletteByName(config.palette).name,
+    palettes: PALETTES.map((p) => ({ name: p.name, label: p.label })),
     previewing: preview?.name ?? null,
     legend: theme?.legend ?? {},
+    behavior: behaviorOf(theme),
+    behaviors: theme?.behaviors ?? null,
+    fnKeys: config.fnKeys,
+    learningFn: !!learning && Date.now() < learning.until,
     readout: (() => { try { return theme?.readout?.(m) ?? {}; } catch { return {}; } })(),
-    ramSticks: rig?.ramDevs.length ?? 0,
+    ramSticks: rig?.sticks.length ?? 0,
     themes: [...themes.values()].map((t) => ({ name: t.name, description: t.description })),
     animations: [...anims.values()].map((a) => ({ name: a.name, description: a.description })),
     lastEvent: metrics.eventLog.at(-1) ?? null,
@@ -242,11 +310,13 @@ Bun.serve({
     // Only this machine, by name: blocks DNS-rebinding pages from reading or driving the lights.
     if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.get("host") ?? "")) return new Response("forbidden", { status: 403 });
     if (u.pathname === "/frame") return Response.json(frameJson());
+    if (u.pathname === "/audio") return Response.json(audio.current());
+    if (u.pathname === "/strip") return Response.json({ ...STRIP_DEFAULTS, ...(activeTheme()?.strip ?? {}), theme: activeTheme()?.name ?? null });
     if (u.pathname === "/layout") return Response.json(rig ? rig.layout.map((k) => [k.index, k.x, k.y, k.w]) : []);
     if (u.pathname === "/version") return Response.json({ version });
     if (u.pathname === "/state") return new Response(lastState, { headers: { "content-type": "application/json" } });
     if (u.pathname === "/metrics")
-      return Response.json({ theme: activeTheme()?.name, on: config.on, connected: !!rig, ramSticks: rig?.ramDevs.length ?? 0, m: metrics.m });
+      return Response.json({ theme: activeTheme()?.name, on: config.on, connected: !!rig, ramSticks: rig?.sticks.length ?? 0, palette: paletteByName(config.palette).name, m: publicMetrics() });
     if (u.pathname === "/" || u.pathname === "/guide" || u.pathname.startsWith("/studio/")) {
       guideHtml ??= buildGuide().catch((e) => `<!DOCTYPE html><meta http-equiv="refresh" content="2"><pre>guide build failed (retrying): ${String(e).replace(/</g, "&lt;")}</pre>`);
       return guideHtml.then((h) => new Response(h, { headers: { "content-type": "text/html; charset=utf-8" } }));
@@ -276,6 +346,16 @@ Bun.serve({
         return ok();
       }
       case "/fire": return ok({ ok: true, animated: fire(q("name")) });
+      case "/palette": {
+        if (!PALETTES.some((p) => p.name === q("name"))) return Response.json({ ok: false, error: `no palette ${q("name")}` }, { status: 404 });
+        config.palette = q("name"); saveConfig();
+        return ok();
+      }
+      case "/behavior": {
+        if (!setBehavior(Number(q("n")))) return Response.json({ ok: false, error: "behavior is 1, 2 or 3" }, { status: 400 });
+        return ok();
+      }
+      case "/learn-fn": learning = { until: Date.now() + 20000, got: [] }; return ok();
       case "/brightness": config.brightness = Math.max(0, Math.min(1, Number(q("value")))); saveConfig(); return ok();
       case "/power": config.on = q("on") === "toggle" ? !config.on : q("on") !== "false"; saveConfig(); return ok();
       case "/reload": themes = loadDir(THEMES); anims = loadDir(ANIMS); guideHtml = null; return ok();
@@ -285,6 +365,7 @@ Bun.serve({
 });
 
 const shutdown = () => {
+  audio.stop();
   try { writeFileSync(STATE, JSON.stringify({ running: false })); } catch {}
   process.exit(0);
 };

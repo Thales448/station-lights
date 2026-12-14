@@ -94,6 +94,9 @@ const HELP = `station: utilitarian RGB for this machine
   station use <theme>            switch theme (remembered)
   station preview <theme> [s]    try a theme for s seconds (default 15), then go back
   station fire <event>           play an animation (push, commit, success, fail, notify, celebrate...)
+  station palette [name]         list color palettes, or switch (ocean, ember, aurora, sakura, daylight, mono)
+  station behavior <1|2|3>       switch the theme's behavior (the same as Fn+F1 / F2 / F3)
+  station learn-fn               teach the daemon your Fn+F1, Fn+F2, Fn+F3 (press them in order within 20 s)
   station brightness <0-100>
   station on | off | toggle
   station new theme <name>       scaffold themes/<name>.ts (hot-reloads on save)
@@ -123,6 +126,27 @@ switch (cmd) {
   case "use": await post("/theme", { name: args[0] ?? "" }); break;
   case "preview": await post("/preview", { name: args[0] ?? "", seconds: args[1] ?? "15" }); break;
   case "fire": await post("/fire", { name: args[0] ?? "" }); break;
+  case "palette": {
+    if (args[0]) { await post("/palette", { name: args[0] }); break; }
+    const s = await state();
+    for (const p of s.palettes ?? []) console.log(`  ${p.name === s.palette ? "●" : " "} ${p.name}`);
+    break;
+  }
+  case "behavior": await post("/behavior", { n: args[0] ?? "" }); break;
+  case "learn-fn": {
+    await post("/learn-fn");
+    console.log("Press Fn+F1, then Fn+F2, then Fn+F3 on the keyboard (20 s)...");
+    const until = Date.now() + 21000;
+    while (Date.now() < until) {
+      await Bun.sleep(500);
+      const s = await state();
+      if (!s.learningFn) {
+        console.log(s.fnKeys?.length === 3 ? "Learned. Fn+F1 / F2 / F3 now switch behaviors." : "Nothing arrived from the Fn keys; the keyboard may not report them to the computer.");
+        break;
+      }
+    }
+    break;
+  }
   case "brightness": await post("/brightness", { value: String(Number(args[0]) / 100) }); break;
   case "on": case "off": await post("/power", { on: String(cmd === "on") }); break;
   case "toggle": await post("/power", { on: "toggle" }); break;
