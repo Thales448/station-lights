@@ -59,6 +59,16 @@ let strobeUntil = 0;
 let strobeHue = 0;
 let burst: { x: number; y: number; r: number; hue: number; until: number } | null = null;
 
+// RAM: two meters with their own timing. Stick 1 is the lows (heavy rise, slow fall), stick 2 the
+// highs (quick and twitchy). Each eases toward its band and carries a peak pixel that hangs, then drops.
+const RAM_METER = [
+  { attack: 22, release: 4.5, hold: 0.35, gravity: 2.2, hue: 0.0 },   // lows
+  { attack: 40, release: 11, hold: 0.18, gravity: 4.0, hue: 0.45 },   // highs
+];
+const ramLv = [0, 0], ramCap = [0, 0], ramHold = [0, 0], ramFall = [0, 0];
+let ramT = -1;
+const LED_STEP = 1 / 11; // spacing between the 12 LEDs on a stick, in 0..1 height
+
 export default defineTheme({
   name: "music",
   description: "Keyboard and fans follow the music in neon. Fn+F1 mirror, Fn+F2 wave, Fn+F3 club.",
@@ -94,7 +104,7 @@ export default defineTheme({
     bottom: "Highs",
     cpu: "Strobes on the kick",
     keyboard: "Fn+F1 mirror · Fn+F2 wave · Fn+F3 club. No white or yellow.",
-    ram: "Bass climbing up the sticks",
+    ram: "Stick 1 the lows, stick 2 the highs, each with a falling peak",
   },
   render(f, { t, audio, behavior }) {
     const heard = audio ?? QUIET;
@@ -118,12 +128,31 @@ export default defineTheme({
     f.fans.bottom = neon(0.75 + step, Math.max(idle, punch(highs, 1.4)));
     f.cpu = beat > 0.5 ? neon(0.55 + step, 1) : neon(0.25 + drift, punch(heard.loudness) * 0.4);
     f.logo = f.bar = neon(0.5 + step, Math.max(idle, beat * 0.8));
-    // Bass climbs the stick. Unlit LEDs keep a faint glow so the stick never reads as dead,
-    // and in silence the whole stick breathes slowly with the fans.
-    f.eachRam((s, h) =>
-      heard.silent ? neon(h * 0.6 + drift + s * 0.1, 0.18 + 0.12 * Math.sin(t * 1.2 - h * 2))
-      : h <= bass ? neon(h * 0.6 + drift + s * 0.1, 0.5 + 0.5 * beat)
-      : neon(h * 0.6 + drift + s * 0.1, 0.12));
+    // ---- RAM: stick 1 the lows, stick 2 the highs, each a smooth meter with a falling peak pixel.
+    const dt = ramT < 0 ? 1 / 30 : Math.min(0.1, Math.max(0, t - ramT));
+    ramT = t;
+    const targets = heard.silent ? [0, 0] : [Math.min(1, punch(bass, 1.15) + beat * 0.25), Math.min(1, punch(highs, 1.05) * 1.15)];
+    for (let s = 0; s < 2; s++) {
+      const m = RAM_METER[s];
+      const k = targets[s] > ramLv[s] ? m.attack : m.release;
+      ramLv[s] += (targets[s] - ramLv[s]) * (1 - Math.exp(-dt * k));
+      if (ramLv[s] >= ramCap[s]) { ramCap[s] = ramLv[s]; ramHold[s] = m.hold; ramFall[s] = 0; }
+      else if (ramHold[s] > 0) ramHold[s] -= dt;
+      else { ramFall[s] += m.gravity * dt; ramCap[s] = Math.max(ramLv[s], ramCap[s] - ramFall[s] * dt); }
+    }
+    f.eachRam((s, h) => {
+      const m = RAM_METER[s % 2];
+      const hue = m.hue + h * 0.35 + drift + pitch * 0.2;
+      // In silence the sticks breathe out of step with each other.
+      if (heard.silent) return neon(hue, 0.18 + 0.12 * Math.sin(t * (s ? 1.7 : 1.1) - h * 2));
+      const lv = ramLv[s % 2];
+      // Soft top edge: the LED at the level is partly lit, so the fill glides instead of stepping.
+      const fill = Math.max(0, Math.min(1, (lv - h) / LED_STEP + 1));
+      const capOn = ramCap[s % 2] > 0.04 && Math.abs(h - ramCap[s % 2]) < LED_STEP * 0.6;
+      if (capOn && fill < 0.5) return neon(hue + 0.3, 1);
+      const glow = (s % 2 ? 0.55 + 0.45 * punch(highs) : 0.55 + 0.45 * beat);
+      return neon(hue, 0.08 + (glow - 0.08) * fill);
+    });
 
     if (mode === 1) {
       // ---- mirror: push the newest column at the middle; kicks push it out faster.
