@@ -342,16 +342,31 @@ if (studio) {
   // Mirror on the real lights by re-arming a short preview while the toggle is on.
   let mirror: Timer | null = null;
   const mbtn = $<HTMLButtonElement>("#mirror");
-  const arm = () => post(`/preview?name=${encodeURIComponent(studio)}&seconds=30`);
+  // Only while this tab is on screen: a forgotten canvas in a background tab must not keep taking over the
+  // lights (browsers throttle background timers, so it would flicker between this draft and the real theme).
+  const visible = () => document.visibilityState === "visible";
+  // click=1 marks a real press of the button; the engine ignores canvas re-arms until it has seen one
+  // since the last theme change, so a forgotten tab can never take the lights back.
+  const arm = (click = false) => { if (visible()) post(`/preview?name=${encodeURIComponent(studio)}&seconds=30${click ? "&click=1" : ""}`); };
+  document.addEventListener("visibilitychange", () => {
+    if (!mirror) return;
+    if (visible()) arm();
+    else post(`/unpreview?name=${encodeURIComponent(studio)}`);
+  });
   const setMirror = (on: boolean) => {
     if (mirror) clearInterval(mirror);
-    mirror = on ? setInterval(arm, 25_000) : null;
-    if (on) arm();
+    mirror = on ? setInterval(() => arm(), 25_000) : null;
+    if (!on) post(`/unpreview?name=${encodeURIComponent(studio)}`);
     mbtn.setAttribute("aria-pressed", String(on));
     mbtn.textContent = on ? "Showing on my PC" : "Show on my PC";
     try { sessionStorage.setItem("mirror", on ? "1" : ""); } catch {}
   };
-  mbtn.addEventListener("click", () => setMirror(!mirror));
+  const toggleMirror = () => {
+    const on = !mirror;
+    setMirror(on);
+    if (on) arm(true);
+  };
+  mbtn.addEventListener("click", toggleMirror);
   let restore = false;
   try { restore = sessionStorage.getItem("mirror") === "1"; } catch {}
   if (restore) setMirror(true);

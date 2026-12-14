@@ -13,6 +13,7 @@ import { PALETTES, paletteByName } from "./palettes";
 import { watchGit } from "./gitwatch";
 import { buildGuide } from "./guide-build";
 import { startAudio } from "./audio";
+import { startScreen } from "./screen";
 
 let guideHtml: Promise<string> | null = null; // rebuilt after any theme or animation change
 let version = 0; // bumps on every theme/animation change; the studio reloads when it moves
@@ -123,6 +124,10 @@ function push(f: Frame) {
   const kb = f.keys.map(c);
   const now = performance.now();
   const caseKey = caseColors.join();
+  // Resend unchanged colors every KEEPALIVE ms too: a still frame (paused film, static theme) sends nothing,
+  // and a controller left without updates can drop back to its built-in effect.
+  const stale = now - lastPushAt >= KEEPALIVE;
+  if (stale) { lastCase = lastKb = ""; lastRam = []; lastPushAt = now; }
   if (caseKey !== lastCase && now - lastCaseAt >= 1000 / CASE_FPS) {
     rig.client.updateLeds(rig.caseDev.index, caseColors);
     lastCase = caseKey; lastCaseAt = now;
@@ -143,10 +148,13 @@ function push(f: Frame) {
   });
 }
 let lastCaseAt = 0;
+let lastPushAt = 0;
+const KEEPALIVE = 2000;
 
 // ---------- render loop ----------
 const metrics = new MetricSampler().start();
 const audio = startAudio();
+const screenFeed = startScreen();
 // ---------- behaviors (Fn+F1 / F2 / F3) ----------
 let learning: { until: number; got: string[] } | null = null;
 function behaviorOf(theme: Theme | undefined): 1 | 2 | 3 {
@@ -188,6 +196,8 @@ watchTyping(metrics.m.typing, report, onSpecial);
 const publicMetrics = () => ({ ...metrics.m, typing: { ...metrics.m.typing, presses: [] } });
 let themeStart = performance.now();
 let preview: { name: string; until: number } | null = null;
+let studioArmed = false;        // a canvas's "Show on my PC" was clicked since the last theme change
+let lastStudioIgnoredLog = 0;
 const playing: { anim: Animation; start: number }[] = [];
 let lastFrame = performance.now();
 let lastError = "";
@@ -205,8 +215,10 @@ function tick() {
   lastFrame = now;
   const f = new Frame(rig.layout, rig.kbDev.leds.length);
   const theme = activeTheme();
+  screenFeed.want(!!theme?.screen && config.on);
+  const screen = theme?.screen ? screenFeed.current() : undefined;
   try {
-    theme?.render(f, { t: (now - themeStart) / 1000, dt, m: metrics.m, palette: paletteByName(config.palette), audio: audio.current(), behavior: behaviorOf(theme) });
+    theme?.render(f, { t: (now - themeStart) / 1000, dt, m: metrics.m, palette: paletteByName(config.palette), audio: audio.current(), behavior: behaviorOf(theme), screen });
   } catch (e) {
     report(`theme ${theme?.name}: ${(e as Error).message}`);
   }
@@ -337,12 +349,28 @@ Bun.serve({
       }
       case "/theme": {
         if (!themes.has(q("name"))) return Response.json({ ok: false, error: `no theme ${q("name")}` }, { status: 404 });
-        config.theme = q("name"); preview = null; themeStart = performance.now(); saveConfig();
+        config.theme = q("name"); preview = null; studioArmed = false; themeStart = performance.now(); saveConfig();
         return ok();
       }
       case "/preview": {
         if (!themes.has(q("name"))) return Response.json({ ok: false, error: `no theme ${q("name")}` }, { status: 404 });
+        // A design canvas (any page under /studio/) mirrors only after a real click on its button since the
+        // last theme change or engine start. Its timed re-arms are ignored otherwise, so a canvas left open in
+        // some tab can't keep pulling the lights off the theme you chose. The CLI sends no Referer: unaffected.
+        if (/\/studio\//.test(req.headers.get("referer") ?? "")) {
+          if (q("click") === "1") studioArmed = true;
+          if (!studioArmed) {
+            if (Date.now() - lastStudioIgnoredLog > 600_000) { lastStudioIgnoredLog = Date.now(); console.log(`[preview] ignored ${q("name")} from an open canvas; press Show on my PC there to mirror`); }
+            return Response.json({ ok: false, error: "press Show on my PC on the canvas to mirror" }, { status: 409 });
+          }
+        }
+        if (preview?.name !== q("name")) console.log(`[preview] ${q("name")} over ${config.theme}`);
         preview = { name: q("name"), until: performance.now() + Number(q("seconds") || 15) * 1000 }; themeStart = performance.now();
+        return ok();
+      }
+      case "/unpreview": {
+        // Ends a preview early, but only the one named: a canvas closing can't cancel someone else's preview.
+        if (preview && (!q("name") || preview.name === q("name"))) { preview = null; themeStart = performance.now(); }
         return ok();
       }
       case "/fire": return ok({ ok: true, animated: fire(q("name")) });
@@ -366,6 +394,7 @@ Bun.serve({
 
 const shutdown = () => {
   audio.stop();
+  screenFeed.stop();
   try { writeFileSync(STATE, JSON.stringify({ running: false })); } catch {}
   process.exit(0);
 };

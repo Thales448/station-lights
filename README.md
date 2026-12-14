@@ -22,6 +22,7 @@ OpenRGB server (:6742) ← engine (src/daemon.ts, 30 fps) ← station CLI · bar
 - **bun** to run the engine: `pacman -S bun`.
 - **OpenRGB** running as a server, `openrgb --server`, with your devices detected: `pacman -S openrgb`.
 - **cava** for the music theme and the strip: `pacman -S cava`.
+- **grim** for the cinema theme, which reads the screen (Omarchy ships it).
 - Hardware it was built on: an OMEN 30L/40L case controller and a HyperX Alloy Origins Core keyboard. Other OpenRGB devices work once `src/daemon.ts` can find a case and a keyboard. Keyboard key geometry lives in `src/keyboard.ts`.
 
 ## Install
@@ -59,6 +60,7 @@ station on | off | toggle
 | **session** | closing countdown | phase progress | market phase | F-row progress bar |
 | **typing** | typing speed | streak | time since last key | a ripple from every key |
 | **desk**, **calm** | quiet status | | | slow tide |
+| **cinema** | top of the picture | middle of the picture | bottom of the picture | Fn+F1 the screen's bottom edge flows down the rows · Fn+F2 window · Fn+F3 glow; RAM, cooler and logo carry the right edge |
 
 ### The music strip
 

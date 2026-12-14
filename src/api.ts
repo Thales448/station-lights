@@ -3,6 +3,7 @@ import type { RGB } from "./color";
 import type { Key } from "./keyboard";
 import type { Metrics } from "./metrics";
 import type { Palette } from "./palettes";
+import type { Screen } from "./screen";
 import { BLACK } from "./color";
 
 /** LEDs per RAM stick (Kingston FURY Beast DDR5 RGB has 12). Real device counts are resampled to this. */
@@ -70,6 +71,8 @@ export interface Ctx {
   audio?: Audio;
   /** Which of the theme's three behaviors is on (Fn+F1 / F2 / F3). Absent means the theme's default. */
   behavior?: 1 | 2 | 3;
+  /** What the monitor shows, as a small color grid. Only present for themes with `screen: true`. */
+  screen?: Screen;
 }
 
 /**
@@ -137,6 +140,8 @@ export interface Theme {
   strip?: StripSettings;
   /** Behavior used until the user picks one. Defaults to 1. */
   defaultBehavior?: 1 | 2 | 3;
+  /** Capture the monitor while this theme is on (ctx.screen). Costs a little CPU, so only themes that use it. */
+  screen?: boolean;
   /** Called every frame (~30fps). The frame starts black each time. */
   render(f: Frame, ctx: Ctx): void;
 }
@@ -167,5 +172,6 @@ export function rate(bytesPerSec: number) {
 export * from "./color";
 export { GROUPS, KB_WIDTH, KB_HEIGHT } from "./keyboard";
 export type { Key } from "./keyboard";
+export type { Screen } from "./screen";
 export type { Metrics, Typing } from "./metrics";
 export { PALETTES, DEFAULT_PALETTE, paletteByName, type Palette } from "./palettes";
