@@ -118,7 +118,12 @@ export default defineTheme({
     f.fans.bottom = neon(0.75 + step, Math.max(idle, punch(highs, 1.4)));
     f.cpu = beat > 0.5 ? neon(0.55 + step, 1) : neon(0.25 + drift, punch(heard.loudness) * 0.4);
     f.logo = f.bar = neon(0.5 + step, Math.max(idle, beat * 0.8));
-    f.eachRam((s, h) => (h <= bass ? neon(h * 0.6 + drift + s * 0.1, 0.25 + 0.75 * beat) : BLACK));
+    // Bass climbs the stick. Unlit LEDs keep a faint glow so the stick never reads as dead,
+    // and in silence the whole stick breathes slowly with the fans.
+    f.eachRam((s, h) =>
+      heard.silent ? neon(h * 0.6 + drift + s * 0.1, 0.18 + 0.12 * Math.sin(t * 1.2 - h * 2))
+      : h <= bass ? neon(h * 0.6 + drift + s * 0.1, 0.5 + 0.5 * beat)
+      : neon(h * 0.6 + drift + s * 0.1, 0.12));
 
     if (mode === 1) {
       // ---- mirror: push the newest column at the middle; kicks push it out faster.

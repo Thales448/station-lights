@@ -17,7 +17,7 @@ export default defineTheme({
     middle: "Progress through the phase (brightens as it goes)",
     top: "Last 30 min before the close: pulses orange, faster in the last 10",
     cpu: "Phase color, breathing",
-    ram: "Minutes left in the phase drain from the top",
+    ram: "Minutes left in the phase drain from the top; a slow indigo breathe while closed",
     keyboard: "F1–F12 = progress bar through the current phase",
   },
   readout: (m) => ({
@@ -38,8 +38,13 @@ export default defineTheme({
     f.logo = f.bar = scale(pc, 0.3);
 
     // RAM: what's left of the phase, draining from the top like an hourglass.
-    const left = phase === "closed" ? 0 : 1 - progress;
-    f.eachRam((_, h) => mix(scale(pc, 0.06), closing ? WARN : pc, clamp01((left - h) * 12 + 0.5)));
+    // Closed has no phase to drain, so the sticks breathe slowly in indigo instead of going dark.
+    if (phase === "closed") {
+      f.eachRam((_, h) => scale(hex("#4a3ccf"),0.25 + 0.6 * breathe(t + h * 1.5, 10)));
+    } else {
+      const left = 1 - progress;
+      f.eachRam((_, h) => mix(scale(pc, 0.06), closing ? WARN : pc, clamp01((left - h) * 12 + 0.5)));
+    }
 
     f.fill(scale(pc, 0.08));
     GROUPS.fRow.forEach((k, i) => f.key(k, mix(scale(pc, 0.08), closing ? WARN : pc, clamp01(progress * 12 - i))));
