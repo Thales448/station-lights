@@ -4,6 +4,7 @@
   "name": "Station Lights",
   "version": "2.0.0",
   "author": "Thales448",
+  "license": "MIT",
   "description": "Data-driven RGB for your PC: themes and animations for case fans, CPU cooler, RAM and keyboard through OpenRGB, plus a bar strip that dances to your music",
   "kinds": ["service", "bar-widget"],
   "entryPoints": {
